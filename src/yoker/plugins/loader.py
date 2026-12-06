@@ -6,7 +6,7 @@ Discovers and loads plugins from Python packages that expose a
 
 import importlib
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from structlog import get_logger
@@ -32,6 +32,7 @@ class PluginComponents:
   skills: list[Any]
   agents: list[Any]
   source: str
+  hooks: list[Any] = field(default_factory=list)
 
 
 def load_plugins(
@@ -101,6 +102,7 @@ def load_plugin(package_name: str) -> PluginComponents:
   tools_raw = list(getattr(manifest, "tools", []))
   skills = _load_manifest_skills(manifest, package_name)
   agents = _load_manifest_agents(manifest, package_name)
+  hooks = list(getattr(manifest, "hooks", []))
 
   # Parse tools into ToolSpec objects during load (consistent with skills/agents)
   tools = [build_tool_spec(tool, namespace=package_name) for tool in tools_raw]
@@ -111,12 +113,14 @@ def load_plugin(package_name: str) -> PluginComponents:
     tools=len(tools),
     skills=len(skills),
     agents=len(agents),
+    hooks=len(hooks),
   )
   return PluginComponents(
     tools=tools,
     skills=skills,
     agents=agents,
     source=package_name,
+    hooks=hooks,
   )
 
 

@@ -69,6 +69,13 @@ class PluginManifest:
   # Convenience fallbacks for `yoker run` when no agent.toml is present.
   agent: str | None = None
   prompt: str | None = None
+  hooks: list[Callable[..., Any]] = field(default_factory=list)
+  """Hook FACTORIES provided by this plugin. Each is
+  ``Callable[[Config], PipelineHook | None]`` — called once per agent at
+  construction with the agent's resolved Config. Return None to opt out.
+  Hooks see every user prompt and can add content to the model's input:
+  same trust class as plugin tools — and their contributions are approval-gated
+  by default (§3.3)."""
 
 
 __all__ = ["PluginManifest"]

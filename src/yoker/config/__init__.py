@@ -1220,6 +1220,19 @@ class SkillsConfig:
 
 
 @dataclass
+class HooksConfig:
+  """Pipeline-hook contribution trust.
+
+  Attributes:
+    auto_approve: Plugin package names whose contributions bypass the
+      per-turn user confirmation. Default: empty — every plugin's
+      contributions are confirmed interactively (or dropped in batch).
+  """
+
+  auto_approve: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass
 class PluginsConfig:
   """Plugin configuration.
 
@@ -1227,6 +1240,9 @@ class PluginsConfig:
     enabled: Whether plugins are enabled globally. Default: False.
     packages: List of plugin packages to load (e.g., ["pkgq", "c3"]).
     trusted: Dictionary of trusted plugin names. Key is package name, value is True.
+    hooks: Pipeline-hook contribution trust (injection-trust — which plugins'
+      hook contributions bypass the per-turn approval gate; separate from
+      ``trusted`` load-trust, which gates whether plugin code loads at all).
   """
 
   enabled: bool = field(default=False, metadata={"help": "Whether plugins are enabled globally"})
@@ -1234,6 +1250,7 @@ class PluginsConfig:
     default=(), metadata={"help": "Plugin packages to load (e.g. pkgq, c3)"}
   )
   trusted: dict[str, bool] = field(default_factory=dict)
+  hooks: HooksConfig = field(default_factory=HooksConfig)
 
 
 @dataclass

@@ -16,7 +16,7 @@ locate by quoted code. Test file (created in PH.1, extended by every item):
 `tests/test_core/test_tool_args_hook.py`. M.8 background: entry "M.8 Image-ref
 calibration poisoning" in this file.
 
-- [ ] **PH.1 — `core/hooks.py` pure functions + plugin/config plumbing**
+- [x] **PH.1 — `core/hooks.py` pure functions + plugin/config plumbing** — DONE 2026-12-06: commit d892294 (+44 tests; one accepted mechanical deviation: `plugins/__init__.py` re-exports `PipelineHook` LAZILY via PEP 562 `__getattr__` — an eager import crashes `import yoker` through the plugins←core←agents mid-init cycle; public surface unchanged, test-pinned)
   Spec: §3.1–§3.3, §4.1–§4.4. New `src/yoker/core/hooks.py` (~180 LOC):
   `PipelineHook` protocol (optional methods via `getattr`), `CONTRIBUTION_ROLES =
   {"user","system"}` (stored additionally requires role "user"; no `tool_calls` key),

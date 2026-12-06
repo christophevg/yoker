@@ -17,6 +17,8 @@ Registries own registration:
   - AgentRegistry.register_plugin_agents(config, extra_plugins)
 """
 
+from typing import TYPE_CHECKING, Any
+
 from yoker.plugins.file_manifest import (
   FileManifestResult,
   PluginConfig,
@@ -39,9 +41,23 @@ from yoker.plugins.security import (
   warn_plugins_disabled,
 )
 
+if TYPE_CHECKING:
+  # ``PipelineHook`` lives in :mod:`yoker.core.hooks` (the pipeline layer) and
+  # is re-exported here for plugin-author convenience:
+  # ``from yoker.plugins import PipelineHook``. The re-export is LAZY (PEP 562
+  # module ``__getattr__`` below): ``yoker.plugins`` is imported by
+  # ``yoker.core`` at module load, so an eager ``from yoker.core.hooks import
+  # PipelineHook`` at package level would re-enter the partially initialized
+  # ``yoker.core``/``yoker.agents`` chain during ``import yoker`` (import
+  # cycle). Deferring to attribute-access time keeps the public surface
+  # identical with no import-time edge.
+  from yoker.core.hooks import PipelineHook  # noqa: F401
+
 __all__ = [
   # Manifest
   "PluginManifest",
+  # Pipeline hooks (lazy re-export — resolved via module __getattr__)
+  "PipelineHook",
   # File-based manifest (agent.toml)
   "FileManifestResult",
   "PluginConfig",
@@ -60,3 +76,18 @@ __all__ = [
   "reset_session_trusted",
   "warn_plugins_disabled",
 ]
+
+
+def __getattr__(name: str) -> Any:
+  """Lazily resolve deferred re-exports (PEP 562).
+
+  ``PipelineHook`` is defined in :mod:`yoker.core.hooks` and importable from
+  here as ``from yoker.plugins import PipelineHook``. The import happens at
+  attribute-access time (not package-import time) to avoid the
+  ``yoker.plugins`` ← ``yoker.core`` import cycle described above.
+  """
+  if name == "PipelineHook":
+    from yoker.core.hooks import PipelineHook as _PipelineHook
+
+    return _PipelineHook
+  raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
