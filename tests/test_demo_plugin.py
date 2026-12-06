@@ -6,6 +6,7 @@ registered correctly with the function-as-tool API.
 
 import pytest
 
+from yoker.config import Config
 from yoker.tools.schema import build_tool_spec
 
 
@@ -163,6 +164,8 @@ class TestDemoPluginLoading:
     assert plugin is not None
     assert plugin.source == "yoker_plugin_demo"
     assert len(plugin.tools) == 1
+    # PH.6: hook factories from the manifest survive the load.
+    assert len(plugin.hooks) == 2
     # Tools are now ToolSpec objects (not raw callables)
     assert plugin.tools[0].simple_name == "echo"
     assert plugin.tools[0].namespace == "yoker_plugin_demo"
@@ -230,6 +233,125 @@ class TestDemoPluginRegistration:
     assert len(registry) >= 1
     assert "yoker_plugin_demo:greeting" in registry
     assert registry.get("yoker_plugin_demo:greeting") is not None
+
+
+class TestDemoPluginPipelineHooks:
+  """PH.6: the demo plugin's hook factories + opt-in config flags.
+
+  Pure factory-level tests (the demo consumes the public seam contract;
+  the gate itself is E2E-tested in test_core/test_pipeline_hooks.py).
+  Factories receive the agent's full ``Config``; the typed plugin config
+  lives at ``config.tools.yoker_plugin_demo`` when the bootstrap augments
+  the schema, and is ABSENT on a plain ``Config()`` (fail-safe defaults).
+  """
+
+  def _config_with_flags(self, **flags: bool) -> Config:
+    """Config whose tools.yoker_plugin_demo carries the given flags.
+
+    Mirrors production schema augmentation: the bootstrap installs the
+    plugin's typed config class as ``config.tools.<pkg>`` and TOML
+    populates it — here we assign the instance directly.
+    """
+    from yoker_plugin_demo import DemoPluginConfig
+
+    config = Config()
+    config.tools.yoker_plugin_demo = DemoPluginConfig(**flags)
+    return config
+
+  def test_config_fields_default_false(self) -> None:
+    """Both hook flags default to False — hooks are strictly opt-in."""
+    from yoker_plugin_demo import DemoPluginConfig
+
+    demo = DemoPluginConfig()
+    assert demo.demo_addendum is False
+    assert demo.demo_ephemeral is False
+
+  def test_manifest_declares_hook_factories(self) -> None:
+    """The manifest registers the two factories (no hook instances)."""
+    from yoker_plugin_demo import __YOKER_MANIFEST__, make_addendum_hook, make_turn_counter_hook
+
+    assert __YOKER_MANIFEST__.hooks == [make_turn_counter_hook, make_addendum_hook]
+
+  def test_turn_counter_factory_always_returns_hook(self) -> None:
+    """The observation hook is harmless — installed unconditionally."""
+    from yoker_plugin_demo import TurnCounterHook, make_turn_counter_hook
+
+    hook = make_turn_counter_hook(Config())
+    assert isinstance(hook, TurnCounterHook)
+
+  def test_factory_opt_out_when_flags_false(self) -> None:
+    """flags False → make_addendum_hook returns None (no hook installed)."""
+    from yoker_plugin_demo import make_addendum_hook
+
+    assert make_addendum_hook(self._config_with_flags()) is None
+    assert (
+      make_addendum_hook(self._config_with_flags(demo_addendum=False, demo_ephemeral=False)) is None
+    )
+
+  def test_factory_opts_in_on_demo_addendum(self) -> None:
+    """demo_addendum=True → hook produced; returns a STORED contribution
+    tagged with the demo marker."""
+    from yoker_plugin_demo import AddendumDemoHook, make_addendum_hook
+
+    hook = make_addendum_hook(self._config_with_flags(demo_addendum=True))
+    assert isinstance(hook, AddendumDemoHook)
+    items = hook.on_user_message(None, "User prompt")
+    assert items is not None and len(items) == 1
+    assert items[0]["role"] == "user"
+    assert "ephemeral" not in items[0]
+    assert items[0]["content"].startswith("<demo-addendum>")
+    assert items[0]["content"].endswith("</demo-addendum>")
+
+  def test_factory_opts_in_on_demo_ephemeral(self) -> None:
+    """demo_ephemeral=True → EPHEMERAL contribution with its own marker."""
+    from yoker_plugin_demo import AddendumDemoHook, make_addendum_hook
+
+    hook = make_addendum_hook(self._config_with_flags(demo_ephemeral=True))
+    assert isinstance(hook, AddendumDemoHook)
+    items = hook.on_user_message(None, "User prompt")
+    assert items is not None and len(items) == 1
+    assert items[0]["ephemeral"] is True
+    assert items[0]["role"] == "user"
+    assert items[0]["content"].startswith("<demo-ephemeral>")
+    assert items[0]["content"].endswith("</demo-ephemeral>")
+
+  def test_both_flags_yield_two_contributions_in_order(self) -> None:
+    """Both flags → stored addendum first, then the ephemeral block."""
+    from yoker_plugin_demo import make_addendum_hook
+
+    hook = make_addendum_hook(self._config_with_flags(demo_addendum=True, demo_ephemeral=True))
+    items = hook.on_user_message(None, "User prompt")
+    assert items is not None and len(items) == 2
+    assert items[0]["content"].startswith("<demo-addendum>")
+    assert "ephemeral" not in items[0]
+    assert items[1]["content"].startswith("<demo-ephemeral>")
+    assert items[1]["ephemeral"] is True
+
+  def test_hook_is_stateless_across_calls(self) -> None:
+    """Run every turn — no accumulation: two calls give identical items."""
+    from yoker_plugin_demo import make_addendum_hook
+
+    hook = make_addendum_hook(self._config_with_flags(demo_addendum=True, demo_ephemeral=True))
+    first = hook.on_user_message(None, "Turn one")
+    second = hook.on_user_message(None, "Turn two")
+    assert first == second
+
+  def test_turn_counter_contributes_nothing(self) -> None:
+    """No-contribution path: on_user_message returns None; on_turn_end is
+    harmless; the hook has NO close method (getattr-guard pattern)."""
+    from yoker_plugin_demo import TurnCounterHook
+
+    hook = TurnCounterHook()
+    assert hook.on_user_message(None, "Hello") is None
+    hook.on_turn_end(None, "response body")  # must not raise
+    assert not hasattr(hook, "close")
+
+  def test_absent_plugin_config_uses_defaults(self) -> None:
+    """On a plain Config() (no bootstrap augmentation) the factory sees
+    no typed config → defaults (both flags off) → opts out, fail-safe."""
+    from yoker_plugin_demo import make_addendum_hook
+
+    assert make_addendum_hook(Config()) is None
 
 
 class TestDemoPluginIntegration:

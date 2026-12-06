@@ -33,9 +33,14 @@ class DemoPluginConfig(ToolConfig):
   One field per tool; the TOML user side is
   ``[tools.yoker_plugin_demo.echo]``. The root ``enabled`` flag gates the
   whole plugin's tools, a per-tool ``enabled`` gates that tool.
+
+  Pipeline-hook flags (PH.6): both default to ``False`` so the factory
+  returns ``None`` when disabled — hooks are strictly opt-in by config.
   """
 
   echo: EchoToolConfig = field(default_factory=EchoToolConfig)
+  demo_addendum: bool = False
+  demo_ephemeral: bool = False
 
 
 def echo(

@@ -50,6 +50,68 @@ echo tool (per-tool `enabled` is honored because `DemoPluginConfig`
 happens to expose a tool-named `ToolConfig` field — a convention the
 harness does not impose).
 
+## Pipeline hooks
+
+The manifest also declares hook **factories** (`hooks=[...]`, 0.14.0):
+Yoker calls each factory once per agent construction with the agent's
+`Config` and installs the returned hook. A factory may return `None` to
+opt out — the demo uses exactly that pattern:
+
+- `make_turn_counter_hook` → `TurnCounterHook`, installed unconditionally
+  (observation-only: logs each prompt's length and each response's
+  length; contributes nothing — it never returns contributions, and has
+  no `close` method, demonstrating the optional-method dispatch).
+- `make_addendum_hook` → `AddendumDemoHook` or `None` — installed only
+  when at least one demo flag is enabled in the plugin config. It
+  contributes a **stored** addendum (appended to the user's message and
+  kept in history) and, behind its second flag, an **ephemeral**
+  view-only block (submitted with the turn's request only, never
+  stored). All demo content carries `<demo-addendum>` / `<demo-ephemeral>`
+  markers so it cannot be confused with real conversation.
+
+### Enabling
+
+```toml
+# yoker.toml — load-trust the plugin and enable the demo flags
+[plugins]
+enabled = true
+
+[plugins.trusted]
+yoker_plugin_demo = true          # required to LOAD the plugin at all
+
+[tools.yoker_plugin_demo]
+demo_addendum = true              # stored addendum contribution
+demo_ephemeral = true             # ephemeral view-only block
+```
+
+By default the demo is load-trusted but **not** hook-approved, so every
+turn you see the approval gate: before the addendum is injected, the UI
+shows a **"Pipeline hook"** panel and prompts
+
+```
+Approve pipeline hook yoker_plugin_demo (stored)? [y/N]
+```
+
+Answering `y` injects the contribution for this turn (`allowed`);
+`N` skips it for this turn (`skipped`); when running without an
+interactive handler (e.g. batch mode), untrusted hook contributions are
+**dropped** — fail-safe. The gate decision is per turn and never
+persisted.
+
+### Trusting the hook without prompting
+
+To auto-approve a plugin's hook contributions (no per-turn prompt):
+
+```toml
+[plugins.hooks]
+auto_approve = ["yoker_plugin_demo"]
+```
+
+`[plugins.hooks] auto_approve` is separate from `[plugins.trusted]`:
+load-trust lets the plugin run at all; injection-trust lets its hook
+contributions bypass the per-turn gate. The observation hook needs no
+approval — it contributes nothing.
+
 ## Structure
 
 ```
@@ -58,7 +120,8 @@ examples/plugins/demo/
   README.md               # This file
   yoker_plugin_demo/      # Plugin package (NO conflict with yoker!)
     __init__.py           # Plugin manifest with __YOKER_MANIFEST__
-    tools.py              # echo tool implementation
+    tools.py              # echo tool implementation + plugin config
+    hooks.py              # pipeline hook implementations + factories
     agents/
       demo.md             # Demo agent definition
     skills/
