@@ -765,6 +765,13 @@ class InteractiveUIHandler(UIHandler):
       title = "Git operation"
       prompt_label = label
       header_text = f"Agent wants to run [bold]{label}[/bold]"
+    elif kind == "hook":
+      # Pipeline-hook contribution approval (PH.5): title/plain-text
+      # branch only — git/file branches untouched. The label already
+      # carries the wording ("pipeline hook <plugin> (<lifetime>)").
+      title = "Pipeline hook"
+      prompt_label = label
+      header_text = f"Agent wants to inject [bold]{label}[/bold]"
     else:
       title = "Protected file"
       prompt_label = Path(label).name

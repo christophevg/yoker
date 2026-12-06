@@ -1368,3 +1368,210 @@ class TestTurnEndDispatch:
     agent = _make_seam_agent(seam_agent_config, backend)
     agent._pipeline_hooks = [("p", _ObservingHook())]  # no on_turn_end attribute
     await process_message(agent, "hello")  # must not raise
+
+
+class TestApprovalGateEndToEnd:
+  """§6.6/§6.11: the approval gate through the REAL seam (one agent, one turn).
+
+  Unit-level gate tests exist since PH.1 (fake agents); these pin the
+  END-TO-END contract through real Agent + _pipeline_hooks + process_message:
+
+  (a) auto_approve plugin → allowed; a REAL attached _approval_handler is
+      never consulted (call-count stays 0); addendum stored/submitted.
+  (b) untrusted + handler False → skipped; raw message only
+      (never stored, never submitted); outcome='skipped' on the event.
+  (c) untrusted + NO handler (batch-shaped) → dropped; same
+      never-stored/never-submitted assertions.
+  (d) the gate applies to Ephemeral contributions too — dropped/skipped/
+      allowed per the same trust matrix, view-only effect when allowed.
+  (§6.11) on_user_message raising inside the SEAM → turn completes
+      normally, warning logged, no contribution, no HookAppliedEvent.
+
+  close()/aclose() isolation + drain are covered by PH.2
+  (TestAgentHookIntegration: test_aclose_awaits_every_hook_close,
+  test_raising_close_isolated_aclose_completes) — not duplicated.
+  Session-spawn handler propagation: tests/test_session/test_hooks_propagation.py.
+  """
+
+  _CONTENT = "REMEMBER-THIS"
+
+  def _gate_config(
+    self,
+    seam_agent_config: Any,
+    handler_box: dict[str, Any],
+    *,
+    auto_approve: str | None = None,
+  ) -> Any:
+    """Seam config: plugin untrusted unless `auto_approve` names it.
+
+    When `auto_approve` is None a recording approval handler is attached
+    (return value from handler_box['return'], default True); its call
+    count accumulates in handler_box['count']. With `auto_approve` set the
+    handler is NEVER consulted (matrix (a)) — no handler is attached.
+    """
+    seam_agent_config.plugins.hooks.auto_approve = () if auto_approve is None else (auto_approve,)
+    if auto_approve is None:
+      handler_box.setdefault("return", True)
+
+      class _FakeAppHandler:
+        async def __call__(self, label: str, preview: str, kind: str = "file") -> bool:
+          handler_box["args"] = (label, preview, kind)
+          handler_box["count"] = handler_box.get("count", 0) + 1
+          return handler_box["return"]
+
+      handler_box["handler"] = _FakeAppHandler()
+    return seam_agent_config
+
+  async def _run_gate_turn(
+    self, seam_agent_config: Any, handler_box: dict[str, Any]
+  ) -> tuple[Any, list[Any]]:
+    """One seam turn; contribution from plugin 'external_mem'.
+
+    Returns (agent, collected events). Registers an event collector on the
+    real agent so the HookAppliedEvent assertions can run seam-level.
+    """
+    collected: list[Any] = []
+    agent = _make_seam_agent(seam_agent_config, _FakeBackend())
+    if handler_box.get("handler") is not None:
+      agent._approval_handler = handler_box["handler"]
+    hook = _ObservingHook(
+      results=[[{"role": "user", "content": self._CONTENT}]],
+    )
+    agent._pipeline_hooks = [("external_mem", hook)]
+    agent.on_event(lambda e: collected.append(e))
+    await process_message(agent, "Hello")
+    return agent, collected
+
+  def _hook_applied(self, collected: list[Any]) -> Any:
+    return next(e for e in collected if e.type == EventType.HOOK_APPLIED)
+
+  async def test_auto_approve_never_calls_attached_handler(self, seam_agent_config) -> None:
+    """(a) plugin in auto_approve → allowed; the real attached handler
+    stays untouched; addendum reaches stored state."""
+    seam_agent_config.plugins.hooks.auto_approve = ("external_mem",)
+    handler_box: dict[str, Any] = {"wire": False}  # no handler attached at all
+    agent, _ = await self._run_gate_turn(seam_agent_config, handler_box)
+    stored = agent.context.get_stored_messages()
+    assert stored[-2]["role"] == "user"
+    assert stored[-2]["content"] == f"Hello\n\n{self._CONTENT}"
+
+  async def test_auto_approve_with_attached_handler_not_consulted(self, seam_agent_config) -> None:
+    """(a — the PH.5-required variant): auto_approve AND a real attached
+    approval handler that would REJECT — the gate must not call it."""
+    seam_agent_config.plugins.hooks.auto_approve = ("external_mem",)
+    handler_box: dict[str, Any] = {"return": False}
+    agent, _ = await self._run_gate_turn(seam_agent_config, handler_box)
+    assert handler_box.get("count", 0) == 0
+    stored = agent.context.get_stored_messages()
+    assert stored[-2]["content"] == f"Hello\n\n{self._CONTENT}"
+
+  async def test_untrusted_handler_decline_skipped_never_stored_submitted(
+    self, seam_agent_config
+  ) -> None:
+    """(b) untrusted + handler False → skipped; turn completes with the RAW
+    message (never stored/never submitted); outcome 'skipped' on the event."""
+    handler_box: dict[str, Any] = {"return": False}
+    self._gate_config(seam_agent_config, handler_box)
+    agent, collected = await self._run_gate_turn(seam_agent_config, handler_box)
+    assert handler_box["count"] == 1
+    label, preview, kind = handler_box["args"]
+    assert label == "pipeline hook external_mem (stored)"
+    assert kind == "hook"
+    assert self._CONTENT in preview
+    assert preview.startswith("plugin: external_mem")
+    applied = self._hook_applied(collected)
+    assert applied.contributions[0]["outcome"] == "skipped"
+    stored = agent.context.get_stored_messages()
+    assert all(self._CONTENT not in str(m) for m in stored)
+    # The RAW message is stored (assistant reply appended after it).
+    user_last = [m for m in stored if m["role"] == "user"][-1]
+    assert user_last["content"] == "Hello"
+
+  async def test_untrusted_no_handler_dropped_never_stored(self, seam_agent_config) -> None:
+    """(c) untrusted + no handler (batch-shaped) → dropped; never stored;
+    turn completes; outcome 'dropped' on the event."""
+    handler_box: dict[str, Any] = {"wire": False}
+    seam_agent_config.plugins.hooks.auto_approve = ()
+    agent, collected = await self._run_gate_turn(seam_agent_config, handler_box)
+    applied = self._hook_applied(collected)
+    assert applied.contributions[0]["outcome"] == "dropped"
+    stored = agent.context.get_stored_messages()
+    assert all(self._CONTENT not in str(m) for m in stored)
+    user_last = [m for m in stored if m["role"] == "user"][-1]
+    assert user_last["content"] == "Hello"
+
+  async def test_ephemeral_gate_matrix(self, seam_agent_config) -> None:
+    """(d) the gate applies to ephemeral contributions too —
+    no handler → dropped; handler False → skipped; handler True →
+    allowed + view-only submission (never stored)."""
+    scenarios = [
+      # (auto_approve, handler_box, expected outcome)
+      (None, {"wire": False}, "dropped"),
+      (None, {"return": False}, "skipped"),
+      (None, {"return": True}, "allowed"),
+      ("external_mem", {"return": False, "wire": False}, "allowed"),
+    ]
+    for auto_approve, handler_box, expected in scenarios:
+      boxed = dict(handler_box)
+      seam_agent_config.plugins.hooks.auto_approve = () if auto_approve is None else (auto_approve,)
+      if auto_approve is None:
+        handler_box.setdefault("return", True)
+
+        def _make_handler(bound: dict[str, Any]) -> Any:
+          # Factory takes the loop variable as a parameter → B023-safe.
+          class _FakeAppHandler:
+            async def __call__(self, label: str, preview: str, kind: str = "file") -> bool:
+              bound["args"] = (label, preview, kind)
+              bound["count"] = bound.get("count", 0) + 1
+              return bound["return"]
+
+          return _FakeAppHandler()
+
+        boxed["handler"] = _make_handler(boxed)
+      agent, collected = await self._run_ephemeral_turn(seam_agent_config, boxed)
+      applied = self._hook_applied(collected)
+      assert applied.contributions[0]["outcome"] == expected, (
+        f"scenario auto_approve={auto_approve} box={handler_box}"
+      )
+      if expected == "allowed" and auto_approve is None:
+        assert boxed["count"] == 1  # consult exactly once, allowed by return
+      # View-only in ALL scenarios: block never in stored state.
+      stored = agent.context.get_stored_messages()
+      assert all("EPH-BLOCK" not in str(m) for m in stored)
+
+  async def _run_ephemeral_turn(
+    self, seam_agent_config: Any, handler_box: dict[str, Any]
+  ) -> tuple[Any, list[Any]]:
+    collected: list[Any] = []
+    agent = _make_seam_agent(seam_agent_config, _FakeBackend())
+    if handler_box.get("handler") is not None:
+      agent._approval_handler = handler_box["handler"]
+    hook = _ObservingHook(
+      results=[[{"role": "user", "ephemeral": True, "content": "EPH-BLOCK"}]],
+    )
+    agent._pipeline_hooks = [("external_mem", hook)]
+    agent.on_event(lambda e: collected.append(e))
+    await process_message(agent, "Hello")
+    return agent, collected
+
+  async def test_hook_raise_inside_seam_turn_completes(self, seam_agent_config) -> None:
+    """§6.11: on_user_message raising inside the SEAM → turn completes
+    normally, warning logged, no contribution, no HookAppliedEvent."""
+    seam_agent_config.plugins.hooks.auto_approve = ("external_mem",)
+
+    class _RaisingHook:
+      def on_user_message(self, agent: Any, message: str) -> list[dict[str, Any]]:
+        raise RuntimeError("hook exploded")
+
+    collected: list[Any] = []
+    agent = _make_seam_agent(seam_agent_config, _FakeBackend())
+    agent._pipeline_hooks = [("external_mem", _RaisingHook())]
+    agent.on_event(lambda e: collected.append(e))
+    # structlog's PrintLoggerFactory bypasses stdlib in tests (caplog is
+    # blind) — patch the hooks-module logger, the PH.2-established pattern.
+    with patch("yoker.core.hooks.logger") as mock_logger:
+      content = await process_message(agent, "Hello")
+    assert content == "ok"  # turn completed normally
+    assert self._CONTENT not in str(agent.context.get_stored_messages())
+    assert [e for e in collected if e.type == EventType.HOOK_APPLIED] == []
+    assert any(call.args[0] == "pipeline_hook_error" for call in mock_logger.warning.call_args_list)
