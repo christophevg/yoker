@@ -401,7 +401,7 @@ See the `examples/` directory for more complete examples:
 
 ## Plugins
 
-Yoker can load tools, skills, and agents from external Python packages via the plugin system.
+Yoker can load tools, skills, agents, and pipeline hooks from external Python packages via the plugin system.
 
 ### Quick Start
 
@@ -505,7 +505,7 @@ See [docs/rationale.md](docs/rationale.md) for the full rationale and comparison
 - [x] Streaming - Real-time token streaming from any provider
 - [x] Configuration - TOML-based configuration system via Clevis
 - [x] Agent definitions - Load agents from Markdown files with YAML frontmatter
-- [x] Package plugins - Load tools, skills, and agents from Python packages with `--with`
+- [x] Package plugins - Load tools, skills, agents, and pipeline hooks from Python packages with `--with`
 - [x] Multiline input - `Esc+Enter` for newlines, `Enter` to submit
 - [x] Turn abort - `Esc+Esc` while a turn is running aborts it cleanly: the agent stays usable, partial streaming output is discarded, a running tool finishes and its result is kept (no Ctrl+C + resume dance)
 - [x] Rich output - Styled terminal output with Rich

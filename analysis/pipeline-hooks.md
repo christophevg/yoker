@@ -461,6 +461,20 @@ with `aug` as above. **Mandatory** — without it, ephemeral tokens are absorbed
 `_context_fixed_tokens` (the M.8 poisoning class). Stored addenda are covered
 automatically (inside `get_context()`).
 
+> **Amendment (implemented 2026-12-06, commit 0a7f263): the MagicMock trap — read
+> `_turn_augmentation` via `agent.__dict__`, not plain `getattr()`.** §4.6.2–4.6.4
+> originally specified `getattr(agent, "_turn_augmentation", None) or []`. On test
+> doubles (MagicMock agents) that read is NOT fail-safe: plain attribute access
+> auto-creates a truthy child Mock, and the Mock's `__radd__` silently yields an
+> EMPTY iterable — the seam then computed `view = get_context() + aug` as a
+> zero-length augmentation, zeroing the char4 estimate and poisoning the M.8
+> calibration (29 overflow tests red before the fix). The shipped implementation
+> therefore reads `agent.__dict__.get("_turn_augmentation") or []` — production
+> agents always carry the attribute (set to None after each turn), so the dict
+> lookup is production-identical, while doubles lacking the key fall through to
+> the empty list. Same in-repo precedent: `_resolve_compaction_config` reads
+> instance state via `__dict__` for test-double safety.
+
 **4.6.5 Turn-end dispatch.** On the no-tool-calls exit path of
 `_process_message_loop()` (anchor ~388: the `if not tool_calls:` branch, after the
 `await emit(_turn_end_event(...), ...)` call — verified: `TurnEndEvent` is built via

@@ -1,3 +1,14 @@
+## Unreleased
+
+### Added
+- **Plugin pipeline hooks**: plugins can observe every user message and
+  inject stored addenda (merged into the message before storage) and/or
+  ephemeral blocks (this-turn-only, submitted but never stored);
+  contributions are approval-gated by default (allow/skip in interactive
+  sessions, dropped in unattended modes) with a config opt-out
+  (`[plugins.hooks] auto_approve`); a `HookAppliedEvent` records the
+  full audit trail; hooks are drained via `Agent.aclose()`.
+
 ## 0.13.0 — 2026-11-23
 
 ### Changed

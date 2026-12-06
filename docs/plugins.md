@@ -9,6 +9,7 @@ Plugins extend Yoker's capabilities by providing:
 - **Tools** - New functions the agent can call
 - **Skills** - Predefined prompts loaded via `/skill` commands
 - **Agents** - Custom agent definitions
+- **Pipeline hooks** - Approval-gated per-turn context contributions ([details](#pipeline-hooks))
 
 Plugins are Python packages that declare their components through a `__YOKER_MANIFEST__` object. When you load a plugin with `--with`, Yoker discovers and registers all components the package provides.
 
@@ -352,6 +353,130 @@ When using `skills_dir` or `agents_dir`, Yoker automatically discovers:
 - **Agents**: Markdown files with `.md` extension in `agents_dir`
 
 See the demo plugin at `examples/plugins/demo/` for a complete reference implementation.
+
+## Pipeline Hooks
+
+Plugins can attach **pipeline hooks** to every agent. A hook observes the
+conversation flow and may inject short blocks of text ("contributions")
+into the model's context. Hooks are declared in the plugin manifest and
+are strictly opt-in and approval-gated.
+
+### Declaring Hooks
+
+The manifest takes a list of hook **factories** (not hook instances):
+
+```python
+from yoker.plugins import PluginManifest, PipelineHook
+
+def make_my_hook(config) -> PipelineHook | None:
+  """Called once per agent with the agent's Config."""
+  return MyHook()  # or None to install no hook for this agent
+
+__YOKER_MANIFEST__ = PluginManifest(
+  tools=[echo],
+  hooks=[make_my_hook],
+)
+```
+
+The factory contract:
+
+- Called once per agent construction with the agent's full `Config`
+- Returns ONE hook object, or `None` to opt out (no hook installed)
+- May read its plugin's typed config at `config.tools.<package>`
+- All plugin factories run when the agent is constructed; a raising
+  factory is isolated (logged + skipped, the plugin stays inert)
+
+A hook implements `on_user_message(agent, message)` (required) and
+optionally `on_turn_end(agent, content)` and `close()`; optional methods
+are discovered via `getattr`, so a hook implements only what it needs.
+`close()` is drained by `Agent.aclose()` when the agent is torn down
+(session exit or release).
+
+### The Two Lifetimes
+
+`on_user_message` may return a list of contribution dicts — or `None`
+(observation-only hooks). Yoker imposes no lifetime policy; the plugin
+chooses per contribution:
+
+- **Stored addendum** — `{"role": "user", "content": "..."}`: merged
+  into the user's message BEFORE storage (raw message first, then each
+  addendum, joined with a blank line). The stored transcript stays
+  faithful to exactly what the model saw, and every subsequent turn
+  re-sends conversation history as an exact prefix — a merged message
+  is stable across turns, so prompt-cache prefixes keep matching.
+- **Ephemeral block** — adds `"ephemeral": True`: submitted with the
+  current turn's request only, never written to history. Rides the
+  submitted view at the END of the message list. Ephemeral tokens are
+  invisible to the next turn's prefix cache — best for one-shot,
+  per-turn hints, not for content the model needs across turns.
+
+Both can be returned in one call; they are gate-approved independently.
+Convention: prefix plugin contributions with an identifying marker
+(e.g. `<system-reminder>`-style) so the model knows it is injected
+context, not user prose.
+
+### The Approval Gate
+
+By default every hook contribution is **approval-gated** — there are two
+separate trust levels:
+
+1. **Load-trust** (`[plugins.trusted]`): lets the plugin LOAD at all.
+2. **Injection-trust** (`[plugins.hooks] auto_approve`): lets its hook
+   contributions bypass the per-turn gate:
+
+   ```toml
+   [plugins.hooks]
+   auto_approve = ["my_plugin"]
+   ```
+
+Untrusted contributions trigger an interactive prompt each turn
+(panel **"Pipeline hook"**, `Approve pipeline hook <plugin>
+(<stored|ephemeral>)? [y/N]` — `y` injects ("allowed"), `N` skips
+("skipped")). Without an interactive handler (batch/unattended runs),
+untrusted contributions are **dropped** — deliberately fail-safe:
+unattended modes never inject plugin text silently.
+
+### HookAppliedEvent — the Audit Trail
+
+Every turn with hook activity emits a `HookAppliedEvent` carrying the
+FULL list of contributions with a per-item `outcome` — `allowed`,
+`skipped`, or `dropped` — including rejected items, and it fires even
+when everything was rejected. The interactive UI renders a dim summary
+line; batch mode prints one line to stderr, so a silent drop in an
+unattended run is still visible in the logs.
+
+### Validation Rules
+
+Yoker validates every returned item before it is gate-checked:
+
+- Must be a dict with `role` `"user"` or `"system"` and non-empty string
+  `content`; a `tool_calls` key is rejected
+- Stored contributions must be role `"user"` (only ephemeral may be
+  `"system"`)
+- Validation is all-or-nothing per hook: ONE invalid item drops that
+  hook's whole contribution for the turn (fail-safe, warning logged)
+
+### Ephemeral System-Role Caveat
+
+An ephemeral `"system"` contribution is appended at the END of the
+submitted view, after the primary system prompt. Some backends mishandle
+trailing system messages — prefer role `"user"` for ephemeral blocks
+unless you know your backend handles them.
+
+### Pipeline Hooks vs Host-Side Extension Points
+
+Pipeline hooks are a **plugin-side** extension point — manifest-declared,
+plugin-trust-gated, approval-gated for contributions. The constructor
+kwargs `tool_args_hook`, `on_context_overflow`, and `_approval_handler`
+are **host-side** — public `Agent` API used by embedding applications,
+running with harness authority (e.g. `on_context_overflow` returns a
+replacement *stored* message list, a power deliberately excluded from
+plugin hooks). Both classes of extension point remain supported; neither
+deprecates the other.
+
+See the demo plugin (`examples/plugins/demo/`, `yoker_plugin_demo/hooks.py`)
+for a working example of both lifetimes, the opt-out factory pattern,
+and the approval gate.
 
 ## Troubleshooting
 

@@ -51,7 +51,7 @@ src/yoker/
 ├── __init__.py, __main__.py, api.py   # public API facade (process/do/agent/session), CLI dispatch
 ├── exceptions.py, logging.py, resources.py, schema.py   # exceptions, structlog, def-file locations, NameSpaced base
 ├── py.typed                           # PEP 561 marker
-├── core/                              # Agent layer: async event-emitting Agent, processing loop, thinking mode
+├── core/                              # Agent layer: async event-emitting Agent, processing loop, thinking mode; hooks.py = pipeline-hook helpers
 ├── agents/                            # agent-definition parsing/registry (Markdown+frontmatter, primary.md, validator)
 ├── backends/                          # provider-neutral model backends (protocol/factory; ollama, litellm) + trust validation
 ├── bootstrap/                         # first-run wizard (steps, providers, config detection)
@@ -100,6 +100,10 @@ envelopes before forwarding to session-level handlers.
 Tools are plain functions or callable classes. Guardrail metadata comes from `yoker.tools.annotations` markers (`Path`, `Url`, `Query`, `Text`). `ToolRegistry` stores `ToolSpec` objects built via `build_tool_spec()` which introspects the function signature.
 
 Built-in tools are registered via the plugin loader from `yoker.builtin.__YOKER_MANIFEST__`. The `agent` and `send_message` tools are session-injected (need runtime dependencies not available to the static manifest). The `skill` tool is added via the `make_skill_tool` factory.
+
+### Plugin Pipeline-Hook Extension Point
+
+Plugins can attach `PipelineHook` objects to every agent: the manifest declares `hooks=[factories]`, each factory is called once per agent with the agent's `Config` and returns a hook or `None` (opt-out). Hooks observe user messages (`on_user_message`) and turn endings (`on_turn_end`); they may contribute **stored addenda** (merged into the user's message before storage) and/or **ephemeral blocks** (this turn's submitted view only, never stored). Contributions are approval-gated by default — the plugin must be listed in `[plugins.hooks] auto_approve` to bypass the per-turn gate; without an approval handler (batch/unattended) untrusted contributions are dropped (fail-safe). The turn's full audit trail is emitted as a `HookAppliedEvent` (includes skipped/dropped items); hook `close()` methods are drained by `Agent.aclose()`. These are plugin-side hooks (approval-gated, harness-guarded) — distinct from the host-side extension points (`tool_args_hook`, `on_context_overflow`, `_approval_handler`), which are constructor kwargs with harness authority; both remain supported (no deprecation).
 
 ### Protected Files Guardrail
 
