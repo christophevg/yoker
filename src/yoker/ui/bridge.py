@@ -189,6 +189,15 @@ class UIBridge:
             floor_tokens=getattr(event, "floor_tokens", None),
             target_clamped=getattr(event, "target_clamped", False),
           )
+      case EventType.HOOK_APPLIED:
+        # Pipeline hook contributions applied for this turn — surface them
+        # via an optional ``output_hook_applied`` handler method, guarded by
+        # ``getattr`` so handlers that do not implement it are unaffected.
+        # Passes the FULL per-item audit list (plugin/outcome/ephemeral/
+        # content), including rejected contributions.
+        handler = getattr(self.ui, "output_hook_applied", None)
+        if handler is not None:
+          handler(event.contributions)  # type: ignore[attr-defined]
       case EventType.SESSION_START | EventType.SESSION_END | EventType.AGENT_MESSAGE:
         # No UI action for these session-level events.
         pass

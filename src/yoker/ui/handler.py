@@ -388,3 +388,29 @@ class UIHandler(Protocol):
   #     of the PROTECTED VIEW, and ``target_clamped`` True when the
   #     effective cutoff target was raised to that floor — all None/False
   #     for old events.
+
+  # === Pipeline hook contributions notice (optional) ===
+  #
+  # ``output_hook_applied(contributions: list[dict]) -> None`` is an
+  # **optional** protocol method, dispatched via
+  # :class:`yoker.ui.bridge.UIBridge` on
+  # :class:`yoker.events.HookAppliedEvent` (guarded by ``getattr``).
+  # Fired once per user turn where at least one pipeline hook (from a
+  # loaded plugin) returned contributions for the user's message — even
+  # when every contribution was rejected. Each item is the per-contribution
+  # audit dict: ``role``, ``content``, ``plugin`` (contributing plugin
+  # package name), ``ephemeral`` (True → view-only for THIS turn's
+  # submission; absent/False → stored addendum merged into the user's
+  # message), and ``outcome`` ("allowed" | "skipped" | "dropped").
+  # Rejected items never reach the model — the list is the complete
+  # divergence record between what the user typed and what the model saw.
+  #
+  # :class:`yoker.ui.batch.BatchUIHandler` implements it as a stderr
+  # diagnostic line; :class:`yoker.ui.interactive.InteractiveUIHandler`
+  # renders it as a dim one-liner. Handlers that do not implement it
+  # silently ignore hook contributions (previous behavior).
+  #
+  # When implemented:
+  #   output_hook_applied(contributions)
+  #     - called once per HookAppliedEvent (iff any hook contributed);
+  #     ``contributions`` is the FULL list including rejected items.

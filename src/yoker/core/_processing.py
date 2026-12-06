@@ -27,6 +27,7 @@ from yoker.context.manager import _prune_stub_text
 from yoker.core.hooks import (
   apply_contribution_gate,
   collect_hook_contributions,
+  emit_turn_end_hooks,
   merge_stored_contributions,
 )
 from yoker.events import (
@@ -428,6 +429,10 @@ async def _process_message_loop(
         llm_calls=llm_calls_box[0],
       )
       logger.info("turn_completed", response_length=len(content), tool_calls_count=0)
+      # Hook turn-end callbacks (§4.6.5): normal completion only — abort /
+      # timeout paths exit before this point. After the TurnEndEvent emit
+      # so UI ordering shows turn completion before hook callbacks.
+      await emit_turn_end_hooks(agent, content)
       return content
 
     agent._turn_phase = "tools"

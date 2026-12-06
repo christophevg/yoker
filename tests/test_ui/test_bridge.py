@@ -430,3 +430,71 @@ class TestUIBridge:
     # Should not raise — the bridge guards with getattr(..., None).
     await bridge(event)
     assert handler.calls == []
+
+  async def test_bridge_handles_hook_applied(self):
+    """UIBridge should dispatch HookAppliedEvent to the optional method."""
+    from yoker.events.types import HookAppliedEvent
+
+    handler = MockUIHandler()
+    handler.output_hook_applied = lambda contributions: handler.calls.append(
+      ("output_hook_applied", contributions)
+    )
+    bridge = UIBridge(handler)
+
+    await bridge(
+      HookAppliedEvent(
+        type=EventType.HOOK_APPLIED,
+        contributions=[
+          {
+            "role": "user",
+            "content": "X",
+            "plugin": "yoker_memory",
+            "ephemeral": False,
+            "outcome": "allowed",
+          },
+          {
+            "role": "system",
+            "content": "Y",
+            "plugin": "yoker_memory",
+            "ephemeral": True,
+            "outcome": "dropped",
+          },
+        ],
+      )
+    )
+
+    assert (
+      "output_hook_applied",
+      [
+        {
+          "role": "user",
+          "content": "X",
+          "plugin": "yoker_memory",
+          "ephemeral": False,
+          "outcome": "allowed",
+        },
+        {
+          "role": "system",
+          "content": "Y",
+          "plugin": "yoker_memory",
+          "ephemeral": True,
+          "outcome": "dropped",
+        },
+      ],
+    ) in handler.calls
+
+  async def test_bridge_hook_applied_skipped_when_absent(self):
+    """UIBridge should silently skip HOOK_APPLIED when the handler lacks the method."""
+    from yoker.events.types import HookAppliedEvent
+
+    handler = MockUIHandler()
+    bridge = UIBridge(handler)
+
+    # Should not raise — the bridge guards with getattr(..., None).
+    await bridge(
+      HookAppliedEvent(
+        type=EventType.HOOK_APPLIED,
+        contributions=[{"role": "user", "content": "X", "plugin": "p", "outcome": "dropped"}],
+      )
+    )
+    assert handler.calls == []

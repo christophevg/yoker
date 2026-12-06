@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import traceback
+from collections import Counter
 from functools import partial
 from pathlib import Path
 from time import localtime, strftime
@@ -1152,6 +1153,44 @@ class InteractiveUIHandler(UIHandler):
       body += f"\n[bold]Trimmed to:[/bold] ≈{target_tokens:,} tokens."
     self.console.print(Panel(body, title="⚙ Context compacted", style=COMPACT_STYLE))
     self.console.print()
+
+  def output_hook_applied(self, contributions: list[dict[str, Any]]) -> None:
+    """Output a pipeline-hook contributions notice (HookAppliedEvent fired).
+
+    Renders as ONE dim one-liner so hook activity is visible without
+    competing with the transcript (contrast: the compaction notice above,
+    which uses a full panel — compaction reshapes history, hook
+    contributions only add/annotate).
+
+    Args:
+      contributions: The FULL per-item audit list from the event — see
+        :meth:`yoker.ui.batch.BatchUIHandler.output_hook_applied` for the
+        item shape; rejected items stay in the list but never reach the
+        model.
+    """
+    # Group by plugin, count per lifetime; non-allowed outcomes surface
+    # instead of the bare count (e.g. "(2 skipped)").
+    grouped: dict[str, list[tuple[bool, str]]] = {}
+    for item in contributions:
+      plugin = str(item.get("plugin", "?"))
+      grouped.setdefault(plugin, []).append(
+        (bool(item.get("ephemeral")), str(item.get("outcome", "?")))
+      )
+    parts = []
+    for plugin, items in grouped.items():
+      stored_allowed = sum(1 for eph, outcome in items if not eph and outcome == "allowed")
+      ephemeral_allowed = sum(1 for eph, outcome in items if eph and outcome == "allowed")
+      counts: list[str] = []
+      if stored_allowed:
+        counts.append(f"+{stored_allowed} addendum")
+      if ephemeral_allowed:
+        counts.append(f"+{ephemeral_allowed} ephemeral")
+      rejected = [outcome for _, outcome in items if outcome != "allowed"]
+      if rejected:
+        tally = ", ".join(f"{n} {o}" for o, n in Counter(rejected).items())
+        counts.append(f"{len(rejected)} rejected ({tally})")
+      parts.append(f"{plugin}: {', '.join(counts)}")
+    self.console.print(f"[dim]⟐ {', '.join(parts)}[/dim]")
 
   # === Error Output ===
 

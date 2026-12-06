@@ -441,6 +441,31 @@ class BatchUIHandler(UIHandler):
       file=self._stderr,
     )
 
+  def output_hook_applied(self, contributions: list[dict[str, Any]]) -> None:
+    """Output a pipeline-hook contributions notice (HookAppliedEvent fired).
+
+    Diagnostic channel (stderr) — always printed, independent of the
+    show_* flags, since hook contributions alter what the model sees
+    (same rationale as :meth:`output_context_overflow`).
+
+    Args:
+      contributions: The FULL per-item audit list from the event — each
+        dict carries ``plugin``, ``content``, ``role``, ``ephemeral``
+        (True → view-only block for this turn's submission; absent/False
+        → stored addendum merged into the user's message) and ``outcome``
+        ("allowed" | "skipped" | "dropped"); rejected items stay in the
+        list but never reach the model.
+    """
+    # One summary segment per contribution, preserving audit order.
+    parts = []
+    for item in contributions:
+      plugin = str(item.get("plugin", "?"))
+      ephemeral = bool(item.get("ephemeral"))
+      outcome = str(item.get("outcome", "?"))
+      lifetime = "ephemeral" if ephemeral else "stored"
+      parts.append(f"{plugin} +1 {lifetime} ({outcome})")
+    print(f"# Hooks: {', '.join(parts)}", file=self._stderr)
+
   # === Error Output (stderr) ===
 
   def output_error(self, error: Exception, include_traceback: bool = False) -> None:

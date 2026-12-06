@@ -779,6 +779,42 @@ def _content_chunks(text: str = "ok"):
   ]
 
 
+def _tool_call_chunks(call_id: str, name: str = "echo"):
+  """Minimal tool-call chunk list (pattern from test_content_emission.py)."""
+  from yoker.backends import ChatChunk, ChatChunkEvent, ToolCallDelta, UsageStats
+
+  delta = ToolCallDelta(index=0, id=call_id, name=name, arguments_delta=None)
+  return [
+    ChatChunk(event=ChatChunkEvent.TOOL_CALL_START, index=0, tool_call=delta),
+    ChatChunk(event=ChatChunkEvent.TOOL_CALL_DELTA, index=0, tool_call=delta),
+    ChatChunk(
+      event=ChatChunkEvent.TOOL_CALL_STOP,
+      index=0,
+      tool_call=ToolCallDelta(index=0),
+    ),
+    ChatChunk(event=ChatChunkEvent.USAGE, usage=UsageStats(prompt_eval_count=0, eval_count=0)),
+    ChatChunk(event=ChatChunkEvent.DONE),
+  ]
+
+
+def _register_echo_tool():
+  """Real ToolRegistry with one callable echo tool (build_tool_spec pattern
+  from test_tool_args_hook.py)."""
+  from typing import Annotated
+
+  from yoker.tools.annotations import Text
+  from yoker.tools.registry import ToolRegistry
+  from yoker.tools.schema import ToolResult, build_tool_spec
+
+  async def echo(context, message: Annotated[str, Text("Message")]) -> ToolResult:
+    """Echo the message back."""
+    return ToolResult(success=True, result=message)
+
+  registry = ToolRegistry()
+  registry.register_all([build_tool_spec(echo, namespace="yoker", name="echo")], "yoker")
+  return registry
+
+
 def _make_seam_agent(config, backend, **extra):
   """Build a real Agent wired to the fake backend (mirrors test_tool_args_hook)."""
   from yoker.core import Agent
@@ -797,8 +833,9 @@ def _make_seam_agent(config, backend, **extra):
 class _FakeBackend:
   """Backend whose chat_stream records the submitted messages (the harness)."""
 
-  def __init__(self, responses=None):
+  def __init__(self, responses=None, stream_exception=None):
     self._responses = list(responses) if responses else [_content_chunks()]
+    self._stream_exception = stream_exception
     self.submissions: list[list[dict]] = []
     self.supports_context_management = False
 
@@ -809,6 +846,8 @@ class _FakeBackend:
     chunks = self._responses[min(len(self.submissions) - 1, len(self._responses) - 1)]
 
     async def iterator():
+      if self._stream_exception is not None:
+        raise self._stream_exception
       for chunk in chunks:
         yield chunk
 
@@ -1249,3 +1288,83 @@ class TestSeamMultiPluginOrdering:
     assert merged["content"] == "raw\n\nFIRST\n\nSECOND"
     applied = [e for e in collected if e.type == EventType.HOOK_APPLIED]
     assert [c["plugin"] for c in applied[0].contributions] == ["plugin_a", "plugin_b"]
+
+
+class TestTurnEndDispatch:
+  """§6.12: emit_turn_end_hooks rides the seam's normal-completion path."""
+
+  async def test_toolless_turn_receives_final_content(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    turn_ends: list[tuple[str, str]] = []
+
+    class _TurnEndObserver:
+      def on_user_message(self, agent, message) -> None:
+        return None
+
+      def on_turn_end(self, agent, content) -> None:
+        turn_ends.append(("sync", content))
+
+    agent._pipeline_hooks = [("p", _TurnEndObserver())]
+
+    await process_message(agent, "hello")
+    assert turn_ends == [("sync", "ok")]
+
+  async def test_tool_loop_turn_receives_final_content_after_tool_phase(
+    self, seam_agent_config
+  ) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    collected: list[Any] = []
+    backend = _FakeBackend(responses=[_tool_call_chunks("t1"), _content_chunks("final")])
+    agent = _make_seam_agent(seam_agent_config, backend)
+    agent.tools = _register_echo_tool()
+    turn_ends: list[tuple[str, str]] = []
+
+    class _TurnEndObserver:
+      def on_user_message(self, agent: Any, message: str) -> None:
+        return None
+
+      async def on_turn_end(self, agent: Any, content: str) -> None:
+        turn_ends.append(("async", content))
+
+    agent._pipeline_hooks = [("p", _TurnEndObserver())]
+    agent.on_event(lambda e: collected.append(e))
+
+    await process_message(agent, "run it")
+    # Exactly once for the WHOLE turn — after the tool phase, final content.
+    assert turn_ends == [("async", "final")]
+
+  async def test_end_not_called_on_aborted_turn(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    backend = _FakeBackend(stream_exception=RuntimeError("stream blew up"))
+    agent = _make_seam_agent(seam_agent_config, backend)
+    turn_ends: list[str] = []
+
+    class _TurnEndObserver:
+      def on_user_message(self, agent: Any, message: str) -> None:
+        return None
+
+      def on_turn_end(self, agent: Any, content: str) -> None:
+        turn_ends.append(content)
+
+    agent._pipeline_hooks = [("p", _TurnEndObserver())]
+
+    with pytest.raises(RuntimeError):
+      await process_message(agent, "boom")
+    assert turn_ends == []
+
+  async def test_missing_on_turn_end_method_no_error(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    agent._pipeline_hooks = [("p", _ObservingHook())]  # no on_turn_end attribute
+    await process_message(agent, "hello")  # must not raise
