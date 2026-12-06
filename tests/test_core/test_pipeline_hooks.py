@@ -21,6 +21,7 @@ end to end at the pure-function level).
 
 import sys
 from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -584,6 +585,15 @@ def agent_config(tmp_path):
   return config
 
 
+@pytest.fixture()
+def seam_agent_config(agent_config, tmp_path):
+  """agent_config with the seam test plugins pre-approved for injection
+  (fresh=True agents carry no interactive approval handler, so untrusted
+  plugins would be dropped by the fail-safe gate)."""
+  agent_config.plugins.hooks.auto_approve = ("hooky", "yoker_memory", "p", "plugin_a", "plugin_b")
+  return agent_config
+
+
 class TestAgentHookWiring:
   """§6.2: Agent.__init__ collects hooks via manifest factories."""
 
@@ -727,3 +737,515 @@ class TestSpawnedAgentsOwnInstances:
     assert calls[0] is agent1.config and calls[1] is agent2.config
     (_, hook1), (_, hook2) = agent1._pipeline_hooks[0], agent2._pipeline_hooks[0]
     assert hook1 is not hook2  # each agent owns its own hook instance
+
+
+# ---------------------------------------------------------------------------
+# PH.3 — the seam (§4.6) + M.8 invariants + HookAppliedEvent (§3.4)
+# ---------------------------------------------------------------------------
+
+from typing import Any as _Any  # noqa: E402
+
+from yoker.core._processing import (  # noqa: E402
+  _capture_calibration,
+  _capture_usage,
+  _manage_context_overflow,
+  process_message,
+)
+from yoker.events import (  # noqa: E402
+  ContextOverflowEvent,
+  EventType,
+  deserialize_event,
+  serialize_event,
+)
+from yoker.events.session_event import SessionEvent  # noqa: E402
+
+
+def _msg(role: str, content: str, **extra: _Any) -> dict[str, _Any]:
+  m: dict[str, _Any] = {"role": role, "content": content}
+  m.update(extra)
+  return m
+
+
+def _content_chunks(text: str = "ok"):
+  """Minimal content-stream chunk list: CONTENT_START → DELTA → STOP → USAGE → DONE."""
+  from yoker.backends import ChatChunk, ChatChunkEvent, UsageStats
+
+  return [
+    ChatChunk(event=ChatChunkEvent.CONTENT_START, index=0),
+    ChatChunk(event=ChatChunkEvent.CONTENT_DELTA, index=0, text=text),
+    ChatChunk(event=ChatChunkEvent.CONTENT_STOP, index=0),
+    ChatChunk(event=ChatChunkEvent.USAGE, usage=UsageStats(prompt_eval_count=0, eval_count=0)),
+    ChatChunk(event=ChatChunkEvent.DONE),
+  ]
+
+
+def _make_seam_agent(config, backend, **extra):
+  """Build a real Agent wired to the fake backend (mirrors test_tool_args_hook)."""
+  from yoker.core import Agent
+  from yoker.core.thinking import ThinkingMode
+
+  return Agent(
+    config=config,
+    thinking_mode=ThinkingMode.OFF,
+    parse_cli_args=False,
+    console_logging=False,
+    backend=backend,
+    **extra,
+  )
+
+
+class _FakeBackend:
+  """Backend whose chat_stream records the submitted messages (the harness)."""
+
+  def __init__(self, responses=None):
+    self._responses = list(responses) if responses else [_content_chunks()]
+    self.submissions: list[list[dict]] = []
+    self.supports_context_management = False
+
+  def chat_stream(
+    self, *, model=None, messages=None, tools=None, think=False, context_management=None
+  ):
+    self.submissions.append(list(messages))
+    chunks = self._responses[min(len(self.submissions) - 1, len(self._responses) - 1)]
+
+    async def iterator():
+      for chunk in chunks:
+        yield chunk
+
+    return iterator()
+
+
+class _ObservingHook:
+  """PipelineHook returning ONE canned LIST per on_user_message call.
+
+  ``results`` entries are per-CALL lists (the protocol return type);
+  after exhaustion every call returns ``[]``.
+  """
+
+  def __init__(self, results=None):
+    self._results = list(results or [])
+    self.calls = []
+
+  async def on_user_message(self, agent, message):
+    self.calls.append((agent, message))
+    return self._results.pop(0) if self._results else []
+
+
+def _overflow_agent(
+  messages: list[dict[str, _Any]],
+  max_tokens: int,
+  compact_ratio: float = 1.0,
+) -> MagicMock:
+  """Harness for _manage_context_overflow (mirrors test_context_overflow_detection)."""
+  from yoker.config import (
+    CompactionConfig,
+    CutoffConfig,
+    ForceStubToolResultsConfig,
+    PruneThinkingConfig,
+    PruneToolResultsConfig,
+  )
+  from yoker.context import BaseContextManager
+
+  cm = BaseContextManager()
+  cm._messages = list(messages)
+  cm.strip_thinking_in_view = True
+  backend = MagicMock()
+  backend.supports_context_management = False
+  config = MagicMock()
+  config.context.max_tokens = max_tokens
+  config.context.compact_ratio = compact_ratio
+  config.context.compaction = CompactionConfig(
+    strategies=("prune_tool_results", "prune_thinking", "force_stub_tool_results", "cutoff"),
+    prune_tool_results=PruneToolResultsConfig(min_age_turns=1, min_chars=16),
+    prune_thinking=PruneThinkingConfig(min_age_turns=1),
+    force_stub_tool_results=ForceStubToolResultsConfig(min_chars=16),
+    cutoff=CutoffConfig(),
+  )
+  agent = MagicMock()
+  agent.context = cm
+  agent._backend = backend
+  agent.config = config
+  agent._event_handlers = []
+  agent._context_fixed_tokens = None
+  agent._context_ratio = 1.0
+  agent._context_char4_at_capture = None
+  agent._context_last_input_tokens = None
+  return agent
+
+
+class TestSeamZeroOverhead:
+  """§6.1: no hooks → byte-identical view, no event."""
+
+  async def test_no_hooks_view_and_events_unchanged(self, agent_config) -> None:
+    agent_config.context.persist_after_turn = False
+    agent_config.context.files = ()
+    agent_config.context.fresh = True
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(agent_config, backend)
+    agent.on_event(lambda e: collected.append(e))
+    await process_message(agent, "Hello there")
+    submitted = backend.submissions[0]
+    assert submitted[-1]["role"] == "user"
+    assert submitted[-1]["content"] == "Hello there"  # raw, no hooks → byte-identical
+    assert agent.context.get_stored_messages()[-2]["content"] == "Hello there"
+    assert not any(e.type == EventType.HOOK_APPLIED for e in collected)
+
+  async def test_observation_only_hook_no_event(self, agent_config) -> None:
+    agent_config.context.persist_after_turn = False
+    agent_config.context.files = ()
+    agent_config.context.fresh = True  # suppress AGENTS.md seed from the workspace CWD
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(agent_config, backend)
+    hook = _ObservingHook()
+    agent._pipeline_hooks = [("yoker_memory", hook)]
+    agent.on_event(lambda e: collected.append(e))
+    await process_message(agent, "Just watching")
+    assert hook.calls and hook.calls[0][1] == "Just watching"
+    assert not any(e.type == EventType.HOOK_APPLIED for e in collected)
+
+
+class TestSeamStoredAddendum:
+  """§6.3: stored addendum — merged message, persistence, next-turn cache."""
+
+  async def test_stored_addendum_full_path(self, seam_agent_config, tmp_path) -> None:
+    seam_agent_config.context.persist_after_turn = True
+    seam_agent_config.context.storage_path = str(tmp_path)
+    seam_agent_config.context.session_id = "seam-test"
+    seam_agent_config.context.fresh = True
+    seam_agent_config.context.files = ()
+    collected: list[Any] = []
+    backend = _FakeBackend(responses=[_content_chunks("first"), _content_chunks("second")])
+    agent = _make_seam_agent(seam_agent_config, backend)
+    hook = _ObservingHook(results=[[{"role": "user", "content": "memory: X"}]])
+    agent._pipeline_hooks = [("yoker_memory", hook)]
+    agent.on_event(lambda e: collected.append(e))
+
+    await process_message(agent, "Question 1")
+    # Merged stored user message == raw + "\n\n" + X (byte-exact prefix).
+    stored = agent.context.get_stored_messages()
+    assert stored[-2]["role"] == "user"
+    assert stored[-2]["content"] == "Question 1\n\nmemory: X"
+    # Submitted view carried the merged message (view END at stream time —
+    # the assistant reply is appended after the stream, so -1 is the user).
+    assert backend.submissions[0][-1]["content"] == "Question 1\n\nmemory: X"
+    # TurnStartEvent carries the RAW message; HookAppliedEvent the gate output.
+    starts = [e for e in collected if e.type == EventType.TURN_START]
+    assert starts[-1].message == "Question 1"
+    applied = [e for e in collected if e.type == EventType.HOOK_APPLIED]
+    assert len(applied) == 1 and applied[0].contributions[0]["outcome"] == "allowed"
+    # Session JSONL contains the merged, persisted message (JSON-escaped
+    # newlines — the file stores the content as one JSON string).
+    ctx_files = list(tmp_path.glob("*.jsonl"))
+    assert len(ctx_files) == 1
+    assert "Question 1\\n\\nmemory: X" in ctx_files[0].read_text()
+
+    # Next turn's submission includes the persisted merged message.
+    await process_message(agent, "Question 2")
+    contents = [m.get("content") for m in backend.submissions[1]]
+    assert "Question 1\n\nmemory: X" in contents
+
+  async def test_two_stored_addenda_in_order(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    hook = _ObservingHook(
+      results=[[{"role": "user", "content": "A"}, {"role": "user", "content": "B"}]]
+    )
+    agent._pipeline_hooks = [("p", hook)]
+    agent.on_event(lambda e: collected.append(e))
+    await process_message(agent, "raw")
+    stored = agent.context.get_stored_messages()
+    merged = [m for m in stored if m["role"] == "user"][-1]
+    assert merged["content"] == "raw\n\nA\n\nB"
+
+
+class TestSeamEphemeral:
+  """§6.4: ephemeral block — submitted only, never stored/persisted, cleared."""
+
+  async def test_ephemeral_submitted_not_stored_not_persisted(
+    self, seam_agent_config, tmp_path
+  ) -> None:
+    seam_agent_config.context.persist_after_turn = True
+    seam_agent_config.context.storage_path = str(tmp_path)
+    seam_agent_config.context.session_id = "eph-test"
+    seam_agent_config.context.fresh = True
+    seam_agent_config.context.files = ()
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    hook = _ObservingHook(
+      results=[[{"role": "system", "ephemeral": True, "content": "HIDDEN-BLOCK"}]]
+    )
+    agent._pipeline_hooks = [("yoker_memory", hook)]
+    agent.on_event(lambda e: collected.append(e))
+
+    await process_message(agent, "Visible question")
+    submitted = backend.submissions[0]
+    # Block at the VIEW END (contribution dict, with its audit tags).
+    assert submitted[-1]["role"] == "system"
+    assert submitted[-1]["content"] == "HIDDEN-BLOCK"
+    assert submitted[-1]["ephemeral"] is True
+    assert submitted[-1]["plugin"] == "yoker_memory"
+    # Never in stored state.
+    assert all("HIDDEN-BLOCK" not in str(m) for m in agent.context.get_stored_messages())
+    # Never persisted.
+    ctx_files = list(tmp_path.glob("*.jsonl"))
+    assert len(ctx_files) == 1
+    assert "HIDDEN-BLOCK" not in ctx_files[0].read_text()
+    # Cleared after the turn.
+    assert agent._turn_augmentation is None
+
+  async def test_ephemeral_cleared_on_error_exit(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    hook = _ObservingHook(results=[[{"role": "user", "ephemeral": True, "content": "blk"}]])
+    agent._pipeline_hooks = [("p", hook)]
+    # Break the stream so the turn exits via the finally block.
+    with patch.object(backend, "chat_stream", side_effect=RuntimeError("stream blew up")):
+      try:
+        await process_message(agent, "msg")
+      except RuntimeError:
+        pass
+      else:
+        raise AssertionError("expected RuntimeError")
+    assert agent._turn_augmentation is None
+
+
+class TestSeamBothLifetimes:
+  """§6.5: stored + ephemeral in one turn — both effects, in order."""
+
+  async def test_both_lifetimes_one_turn(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    hook = _ObservingHook(
+      results=[
+        [
+          {"role": "user", "content": "REMEMBERED"},
+          {"role": "system", "ephemeral": True, "content": "EPHEMERAL-X"},
+        ]
+      ]
+    )
+    agent._pipeline_hooks = [("p", hook)]
+    await process_message(agent, "raw prompt")
+    submitted = backend.submissions[0]
+    # Submitted view = raw context, merged user message, then aug at the END.
+    assert submitted[-2]["role"] == "user"
+    assert submitted[-2]["content"] == "raw prompt\n\nREMEMBERED"  # stored merged
+    assert submitted[-1]["role"] == "system"
+    assert submitted[-1]["content"] == "EPHEMERAL-X"  # view END
+    assert all("EPHEMERAL-X" not in str(m) for m in agent.context.get_stored_messages())
+
+
+class TestSeamGateOutcomes:
+  """§6.7 (gate side on the seam): FULL list with outcomes; all-skipped fires."""
+
+  async def test_all_skipped_event_still_fires_with_full_list(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    # The explicit refusal handler is what makes this an all-SKIPPED case:
+    # "p" must NOT be in auto_approve — untrusted for the handler, so the
+    # gate consults it and it refuses.
+    seam_agent_config.plugins.hooks.auto_approve = tuple(
+      n for n in seam_agent_config.plugins.hooks.auto_approve if n != "p"
+    )
+    calls: list[tuple[str, str, str]] = []
+
+    async def refuse_handler(label, preview, kind="file"):
+      calls.append((label, preview, kind))
+      return False
+
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    agent._approval_handler = refuse_handler
+    hook = _ObservingHook(results=[[{"role": "user", "content": "SKIPPED-CONTENT"}]])
+    agent._pipeline_hooks = [("p", hook)]
+    agent.on_event(lambda e: collected.append(e))
+
+    await process_message(agent, "raw")
+    applied = [e for e in collected if e.type == EventType.HOOK_APPLIED]
+    assert len(applied) == 1  # all-skipped still fires
+    (applied_event,) = applied
+    assert applied_event.contributions == [
+      {"role": "user", "content": "SKIPPED-CONTENT", "plugin": "p", "outcome": "skipped"}
+    ]
+    # Skipped: not stored, not submitted.
+    assert all("SKIPPED-CONTENT" not in str(m) for m in backend.submissions[0])
+    assert all("SKIPPED-CONTENT" not in str(m) for m in agent.context.get_stored_messages())
+    # Handler got the hook-shaped call.
+    assert calls and calls[0][2] == "hook"
+
+
+class TestHookAppliedEvent:
+  """§6.7: event envelope, audit contract, serialize/deserialize round-trip."""
+
+  def test_serialize_deserialize_round_trip(self) -> None:
+    from yoker.events import HookAppliedEvent
+
+    event = HookAppliedEvent(
+      type=EventType.HOOK_APPLIED,
+      contributions=[
+        {"plugin": "yoker_memory", "ephemeral": False, "content": "X", "outcome": "allowed"},
+        {"plugin": "other", "ephemeral": True, "content": "Y", "outcome": "dropped"},
+        {"plugin": "other", "ephemeral": False, "content": "Z", "outcome": "skipped"},
+      ],
+    )
+    entry = serialize_event(event)
+    restored = deserialize_event(entry)
+    assert isinstance(restored, HookAppliedEvent)
+    assert restored.type == EventType.HOOK_APPLIED
+    assert restored.contributions == event.contributions
+
+  def test_session_envelope_round_trip(self) -> None:
+    from yoker.events import HookAppliedEvent
+
+    inner = HookAppliedEvent(
+      type=EventType.HOOK_APPLIED,
+      contributions=[{"plugin": "p", "ephemeral": True, "content": "c", "outcome": "allowed"}],
+    )
+    wrapped = SessionEvent(agent_id="a1", event=inner)
+    entry = serialize_event(wrapped)
+    restored = deserialize_event(entry)
+    assert isinstance(restored, SessionEvent)
+    assert isinstance(restored.event, HookAppliedEvent)
+    assert restored.event.contributions == inner.contributions
+
+
+class TestOverflowEstimateIncludesEphemeral:
+  """§6.9 (M.8 gate): overflow triggers on context+aug, not context alone."""
+
+  def test_large_ephemeral_block_triggers_overflow(self) -> None:
+    import asyncio
+
+    agent = _overflow_agent(
+      # 5 messages, mirroring the proven harness: the protected set covers
+      # system + first/last user + last assistant ONLY — the middle
+      # assistant stays cuttable, so the framework pipeline CAN achieve
+      # something (the no-op suppression emits no event for zero effect).
+      # compact_ratio=0.5 keeps the cutoff target BELOW the cap so a
+      # drop-only trigger can land under the target and emit.
+      [
+        _msg("system", "sys"),
+        _msg("user", "first turn with some content " * 20),
+        _msg("assistant", "resp1 padding content " * 20),
+        _msg("user", "second turn with more content " * 20),
+        _msg("assistant", "resp2 tail content " * 20),
+      ],
+      max_tokens=800,
+      compact_ratio=0.5,
+    )
+    # Control: the stored context alone (~1700 chars → char4 ≈ 425) stays
+    # far under the 800 cap — no overflow, nothing compacted.
+    control: list[Any] = []
+    agent._event_handlers = [lambda e: control.append(e)]
+    asyncio.run(_manage_context_overflow(agent, None))
+    assert not any(isinstance(e, ContextOverflowEvent) for e in control)
+    # Same stored context, ephemeral block riding the view (~525+ tokens):
+    # the trigger estimate includes aug → overflow fires and compacts.
+    aug_view: list[Any] = []
+    agent._event_handlers = [lambda e: aug_view.append(e)]
+    agent._turn_augmentation = [{"role": "user", "ephemeral": True, "content": "x" * 2100}]
+    asyncio.run(_manage_context_overflow(agent, None))
+    assert any(isinstance(e, ContextOverflowEvent) for e in aug_view)
+
+  def test_no_aug_overflow_unchanged(self) -> None:
+    import asyncio
+
+    agent = _overflow_agent(
+      [
+        _msg("system", "sys"),
+        _msg("user", "first turn"),
+        _msg("assistant", "resp1"),
+        _msg("user", "second turn"),
+        _msg("assistant", "resp2"),
+      ],
+      max_tokens=1,
+    )
+    collected: list[Any] = []
+    agent._event_handlers = [lambda e: collected.append(e)]
+    asyncio.run(_manage_context_overflow(agent, None))
+    assert any(isinstance(e, ContextOverflowEvent) for e in collected)
+
+
+class TestCalibrationPurity:
+  """§6.10 (M.8 capture): ephemeral blocks never poison _context_fixed_tokens."""
+
+  def _agent_with_context(self, messages: list[dict[str, _Any]]) -> MagicMock:
+    from yoker.context import BaseContextManager
+
+    agent = MagicMock()
+    agent._context_fixed_tokens = None
+    agent._context_ratio = 1.0
+    agent._context_char4_at_capture = None
+    agent._context_last_input_tokens = None
+    cm = BaseContextManager()
+    cm._messages = list(messages)
+    agent.context = cm
+    return agent
+
+  def test_first_capture_with_aug_not_absorbed(self) -> None:
+    # Stored context: 8 chars → char4 2. The block adds 200 chars → 50.
+    # Server counted the block: 100 overhead + (2 + 50) × ratio(1.0) = 152.
+    # With §4.6.4, char4_now includes aug → fixed = 152 − 1×52 = 100 (pure).
+    # Without it, char4_now = 2 → fixed = 152 − 2 = 150 (block absorbed).
+    agent = self._agent_with_context([_msg("user", "abcdefgh")])
+    agent._turn_augmentation = [{"role": "user", "ephemeral": True, "content": "x" * 200}]
+    _capture_calibration(agent, 152)
+    assert agent._context_fixed_tokens == 100
+    assert agent._context_char4_at_capture == 52
+
+  def test_second_capture_with_aug_not_absorbed(self) -> None:
+    # Capture 1 (no aug): server 102, char4 2 → fixed 100, ratio 1.0.
+    agent = self._agent_with_context([_msg("user", "abcdefgh")])
+    _capture_calibration(agent, 102)
+    assert agent._context_fixed_tokens == 100
+    # Capture 2 with aug: server 162 = 100 + (2 + 50); char4_now = 52.
+    # Delta: Δserver 60 / Δchar4 50 = 1.2 → EMA = (1.0+1.2)/2 = 1.1; then
+    # fixed = 162 − ceil(1.1 × 52) = 162 − 58 = 104 (the poisoned run has
+    # no char4 growth at all: no ratio update, fixed = 162 − 2 = 160).
+    agent._turn_augmentation = [{"role": "user", "ephemeral": True, "content": "x" * 200}]
+    _capture_calibration(agent, 162)
+    assert agent._context_fixed_tokens == 104
+
+  def test_capture_usage_gate_with_aug(self) -> None:
+    # Full _capture_usage path: image-free capture proceeds WITH aug
+    # (400-char block → char4 100): fixed = 202 − 1×(2 + 100) = 100.
+    agent = self._agent_with_context([_msg("user", "abcdefgh")])
+    agent._context_submission_image_count = 0
+    agent._turn_augmentation = [{"role": "user", "ephemeral": True, "content": "y" * 400}]
+    _capture_usage(agent, {"input_tokens": 202})
+    assert agent._context_fixed_tokens == 100
+
+
+class TestSeamMultiPluginOrdering:
+  """§6.13: two plugins → contributions concatenated in declaration order."""
+
+  async def test_contributions_in_declaration_order(self, seam_agent_config) -> None:
+    seam_agent_config.context.persist_after_turn = False
+    seam_agent_config.context.files = ()
+    seam_agent_config.context.fresh = True
+    collected: list[Any] = []
+    backend = _FakeBackend()
+    agent = _make_seam_agent(seam_agent_config, backend)
+    first = _ObservingHook(results=[[{"role": "user", "content": "FIRST"}]])
+    second = _ObservingHook(results=[[{"role": "user", "content": "SECOND"}]])
+    agent._pipeline_hooks = [("plugin_a", first), ("plugin_b", second)]
+    agent.on_event(lambda e: collected.append(e))
+
+    await process_message(agent, "raw")
+    stored = agent.context.get_stored_messages()
+    merged = [m for m in stored if m["role"] == "user"][-1]
+    assert merged["content"] == "raw\n\nFIRST\n\nSECOND"
+    applied = [e for e in collected if e.type == EventType.HOOK_APPLIED]
+    assert [c["plugin"] for c in applied[0].contributions] == ["plugin_a", "plugin_b"]

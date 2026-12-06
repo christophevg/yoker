@@ -14,6 +14,7 @@ from yoker.events.types import (
   Event,
   EventCallback,
   EventType,
+  HookAppliedEvent,
   SessionEndEvent,
   SessionStartEvent,
   ThinkingChunkEvent,
@@ -61,6 +62,8 @@ __all__ = [
   "TimeoutEvent",
   # Context management
   "ContextOverflowEvent",
+  # Pipeline hooks
+  "HookAppliedEvent",
   # Session event envelope
   "SessionEvent",
   # Recording and Replay

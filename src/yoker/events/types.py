@@ -56,6 +56,9 @@ class EventType(Enum):
   # Context management
   CONTEXT_OVERFLOW = auto()
 
+  # Pipeline hooks (plugin contributions — audit of what the model saw, §3.4)
+  HOOK_APPLIED = auto()
+
   # Agent health
   AGENT_TIMEOUT = auto()
   TURN_ABORTED = auto()
@@ -378,3 +381,20 @@ class TurnAbortedEvent(Event):
 
   phase: str
   reason: str = "user"
+
+
+@dataclass(frozen=True)
+class HookAppliedEvent(Event):
+  """Emitted once per turn, AFTER the contribution gate, when ANY hook produced
+  contributions (even if all were skipped/dropped — that is exactly the audit
+  information). Follows the ContextOverflowEvent pattern: the audit record of a
+  divergence between what the user typed and what the model saw.
+
+  Attributes:
+    contributions: The FULL contribution list, including skipped/dropped
+      entries, in contribution order. Each dict:
+      ``{"plugin": str, "ephemeral": bool, "content": str,
+      "outcome": "allowed" | "skipped" | "dropped"}``.
+  """
+
+  contributions: list[dict[str, Any]]  # list is still mutable inside — fine

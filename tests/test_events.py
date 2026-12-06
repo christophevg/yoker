@@ -53,6 +53,8 @@ class TestEventTypes:
       "AGENT_MESSAGE",
       # Context management
       "CONTEXT_OVERFLOW",
+      # Pipeline hooks
+      "HOOK_APPLIED",
       # Agent health
       "AGENT_TIMEOUT",
     ]

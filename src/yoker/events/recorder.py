@@ -25,6 +25,7 @@ from yoker.events.types import (
   ContextOverflowEvent,
   Event,
   EventType,
+  HookAppliedEvent,
   SessionEndEvent,
   SessionStartEvent,
   ThinkingChunkEvent,
@@ -61,6 +62,7 @@ EVENT_CLASS_MAP: dict[EventType, type[Event]] = {
   EventType.AGENT_FINISHED: AgentFinishedEvent,
   EventType.AGENT_MESSAGE: AgentMessageEvent,
   EventType.CONTEXT_OVERFLOW: ContextOverflowEvent,
+  EventType.HOOK_APPLIED: HookAppliedEvent,
   EventType.AGENT_TIMEOUT: TimeoutEvent,
 }
 

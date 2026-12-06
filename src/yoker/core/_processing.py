@@ -24,6 +24,11 @@ from yoker.config import (
   ToolsConfig,
 )
 from yoker.context.manager import _prune_stub_text
+from yoker.core.hooks import (
+  apply_contribution_gate,
+  collect_hook_contributions,
+  merge_stored_contributions,
+)
 from yoker.events import (
   ContentChunkEvent,
   ContentEndEvent,
@@ -32,6 +37,7 @@ from yoker.events import (
   Event,
   EventCallback,
   EventType,
+  HookAppliedEvent,
   ThinkingChunkEvent,
   ThinkingEndEvent,
   ThinkingStartEvent,
@@ -306,6 +312,22 @@ async def process_message(
   agent._turn_phase = None
   agent._abort_requested = False
   await emit(TurnStartEvent(type=EventType.TURN_START, message=message), agent._event_handlers)
+  # Pipeline-hook seam (§4.6.1): collect → gate → audit event → merge.
+  # Empty contributions ⇒ every step is a no-op and `message` is unchanged
+  # (byte-identical fast path). TurnStartEvent above carries the RAW message;
+  # start_turn below receives the merged one — the divergence is exactly what
+  # HookAppliedEvent records (the raw prompt stays auditable in the event log).
+  contributions = await collect_hook_contributions(agent, message)
+  if contributions:
+    contributions, approved = await apply_contribution_gate(agent, contributions)
+    FULL = contributions
+    await emit(
+      HookAppliedEvent(type=EventType.HOOK_APPLIED, contributions=FULL), agent._event_handlers
+    )
+    # Ephemeral ride this turn's submitted view only (cleared in finally);
+    # stored addenda are appended onto the raw message before start_turn.
+    agent._turn_augmentation = [c for c in approved if c.get("ephemeral")]
+    message = merge_stored_contributions(message, [c for c in approved if not c.get("ephemeral")])
   agent.context.start_turn(message)
 
   # Wall-clock timing for the entire turn (all stream iterations + tool
@@ -342,6 +364,9 @@ async def process_message(
     # never leave a stale phase behind, or a later abort() call would
     # target a finished turn / the consumer's queue.get().
     agent._turn_phase = None
+    # Ephemeral contributions ride THIS turn's submitted view only — clear
+    # on every exit path so they can never leak into a later turn's views.
+    agent._turn_augmentation = None
 
 
 async def _process_message_loop(
@@ -476,7 +501,14 @@ def _capture_calibration(
   better than either the raw char/4 heuristic (overhead-blind) or the
   stale per-call total (blind to content added after the last call).
   """
-  char4_now = _estimate_tokens(agent.context.get_context(), None)
+  # M.8 invariant (§4.6.4, capture side): the char4 basis must match what
+  # the server counted — ephemeral aug rides the submitted view, so it MUST
+  # be in char4_now, else fixed_tokens absorbs it (calibration poisoning).
+  # Stored addenda are covered automatically (inside get_context()).
+  # __dict__.get on purpose (see _chat_stream): getattr on a MagicMock
+  # test agent auto-creates a truthy Mock child and kills the char4 basis.
+  aug = agent.__dict__.get("_turn_augmentation") or []
+  char4_now = _estimate_tokens(list(agent.context.get_context()) + aug, None)
   prev_server = agent._context_last_input_tokens
   prev_char4 = agent._context_char4_at_capture
 
@@ -595,6 +627,17 @@ async def _manage_context_overflow(
   """
   max_tokens = agent.config.context.max_tokens
   messages = agent.context.get_context()
+  # M.8 invariant (§4.6.3, gate side): the overflow TRIGGER estimate must
+  # include ephemeral aug — compaction decisions must see the view the model
+  # will actually receive. Deliberately WITHOUT aug elsewhere: `remaining`,
+  # _estimate_of, _context_gauge measure stored state / post-trim info.
+  # __dict__.get on purpose (see _chat_stream): getattr would auto-create
+  # a truthy Mock child on MagicMock test agents, and `list + mock` via
+  # the mock's __radd__ silently yields an empty iterable — estimate 0,
+  # the whole overflow machinery dead.
+  aug = agent.__dict__.get("_turn_augmentation") or []
+  if aug:
+    messages = list(messages) + aug
   estimated = _calibrated_estimate(agent, messages)
   if estimated is None:
     estimated = _estimate_tokens(messages, agent._context_last_input_tokens)
@@ -1090,6 +1133,17 @@ async def _chat_stream(agent: Any) -> AsyncIterator[ChatChunk]:
     # capture skip its re-derivation (see _capture_usage) — the defect
     # behind M.8's phantom-gauge/phantom-compaction trigger.
     messages = agent.context.get_context()
+    # Ephemeral hook blocks (§4.6.2) ride this turn's submitted view, at the
+    # END; new list — get_context()'s own list is never mutated.
+    # __dict__.get on purpose: real agents always carry the attribute (set
+    # in Agent.__init__ and cleared every turn), but a MagicMock test agent
+    # without it auto-creates a truthy Mock child on getattr access — and
+    # `list + mock` silently evaluates via the mock's __radd__ to an empty
+    # iterable, dropping the aug from the view. Same trap as
+    # _resolve_compaction_config (in-repo precedent).
+    aug = agent.__dict__.get("_turn_augmentation") or []
+    if aug:
+      messages = list(messages) + aug
     agent._context_submission_image_count = _submission_image_count(messages)
     # chat_stream returns an async generator - iterate directly without await
     async for chunk in agent._backend.chat_stream(
