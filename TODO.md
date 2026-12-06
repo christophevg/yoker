@@ -2,6 +2,138 @@
 
 ## Backlog
 
+### Pipeline Hooks — yoker-memory seam, 0.14.0 feature (PH.1–PH.7)
+
+**How to work this section:** pick the **top-most unchecked item** as the next
+session's task. Build doc: `analysis/pipeline-hooks.md` — **self-contained, all
+design decisions owner-ruled and LOCKED (2026-12-06): do not re-litigate**; every
+item below cites its spec §s. Working mode: each item is one session, ends with
+`make check` green (timeout ≥ 300 s — big suite) and its own commit with the trailer
+`🤖 Implemented together with Yoker`.
+All anchors below verified against master on 2026-12-06; spec line numbers drift —
+locate by quoted code. Test file (created in PH.1, extended by every item):
+`tests/test_core/test_pipeline_hooks.py`; fake-backend/approval patterns:
+`tests/test_core/test_tool_args_hook.py`. M.8 background: entry "M.8 Image-ref
+calibration poisoning" in this file.
+
+- [ ] **PH.1 — `core/hooks.py` pure functions + plugin/config plumbing**
+  Spec: §3.1–§3.3, §4.1–§4.4. New `src/yoker/core/hooks.py` (~180 LOC):
+  `PipelineHook` protocol (optional methods via `getattr`), `CONTRIBUTION_ROLES =
+  {"user","system"}` (stored additionally requires role "user"; no `tool_calls` key),
+  `collect_hook_contributions` (validates, tags `plugin=<source>`, per-hook
+  fail-safe), `apply_contribution_gate` → **`(full list with outcomes
+  allowed/skipped/dropped, approved subset)`**, `merge_stored_contributions`
+  (raw message stays byte-exact prefix, join with `"\n\n"` in order),
+  `emit_turn_end_hooks`. `plugins/manifest.py`: `hooks: list` factory field;
+  `plugins/loader.py`: `PluginComponents.hooks` + collection + `hooks=len()` log;
+  `plugins/__init__.py`: re-export `PipelineHook`. `config/__init__.py` (~L1223
+  `PluginsConfig`): `HooksConfig(auto_approve: tuple[str,...] = ())` +
+  `PluginsConfig.hooks` — injection-trust, separate from `[plugins.trusted]`
+  load-trust. Tests: pure-function cases — validation drops (§6.8: role="tool",
+  stored+role="system", non-list return; one bad item drops the whole hook's
+  contribution), gate outcomes with fakes (§6.6 logic level:
+  auto_approve→allowed/no handler call, handler True/False→allowed/skipped, no
+  handler→dropped), merge prefix invariant (§6.3). Nothing wires into the Agent yet —
+  additive only, suite stays green.
+- [ ] **PH.2 — Agent ownership: factory collection, `(source, hook)` pairs, `aclose` drain**
+  Spec: §4.5. `core/__init__.py` `Agent.__init__`, immediately after
+  `loaded_plugins = list(load_plugins(self.config, self._cli_plugins))` (~L148):
+  per-plugin factory call with `self.config`, `None`→opt-out, raising→log+skip,
+  store **`(source, hook)` PAIRS** in `self._pipeline_hooks` (source = plugin
+  package name — the gate needs it), init `self._turn_augmentation = None`, log
+  `pipeline_hooks_loaded`. `Agent.aclose()` (~L751): `await hook.close()` per pair,
+  exceptions logged never propagated. `session/` needs **zero changes**
+  (`_create_agent` passes `plugins=`; `__aexit__` already awaits `aclose()`).
+  Tests: §6.2 (factory once per agent with config, None opt-out, raising factory
+  skipped w/ warning, count logged), §6.14 drain incl. raising `close()`, spawned
+  agents get own instances. Hooks loaded but not yet fired — behavior unchanged.
+- [ ] **PH.3 — The seam + `HookAppliedEvent` + M.8 estimate/calibration (highest risk)**
+  Spec: §3.4, §4.6.1–§4.6.4, §4.7. Events first: `events/types.py` —
+  `HOOK_APPLIED = auto()` + frozen `HookAppliedEvent(contributions: list[dict])`
+  (carries the **FULL** list incl. skipped/dropped — audit contract; follows the
+  `ContextOverflowEvent` frozen pattern); **`events/recorder.py` `EVENT_CLASS_MAP`
+  entry (~L44) — easy to miss, deserialize round-trips fail without it.** Then
+  `_processing.py`: in `process_message` between the `TurnStartEvent` emit (~L308)
+  and `agent.context.start_turn(message)` (~L309): `collect_hook_contributions`
+  → if any: `apply_contribution_gate` → `emit(HookAppliedEvent(full))` → set
+  `agent._turn_augmentation = [ephemeral of approved]` →
+  `message = merge_stored_contributions(message, stored of approved)` →
+  `start_turn(merged)`. Clear `_turn_augmentation` in the `finally:` block
+  (~L344 `agent._turn_phase = None` anchor). `_chat_stream` (~L1092):
+  `messages = agent.context.get_context() + aug` (view END, new list).
+  **M.8 (mandatory):** `_manage_context_overflow` estimate (~L596-598) AND
+  `_capture_calibration` char4 (~L479) must both use `get_context() + aug` —
+  else ephemeral tokens poison `_context_fixed_tokens` (the M.8 class).
+  Deliberately WITHOUT aug (verified: stored-state/info sites): `remaining`
+  (~L650), `_estimate_of` (~L1046), `_context_gauge` (~L1552). Stored addenda
+  are automatically inside `get_context()` — zero special handling. Tests:
+  §6.1 zero-overhead byte-identical + no event; §6.3 stored addendum (stored ==
+  raw + `"\n\n"` + X, JSONL contains it, next-turn submission includes it);
+  §6.4 ephemeral (submitted, never stored/persisted, cleared after turn);
+  §6.5 both lifetimes one turn; §6.7 event iff any contribution, full list,
+  all-skipped still fires, serialize/deserialize round-trip; §6.9 estimate
+  includes ephemeral (overflow fires on context+aug, not context alone);
+  §6.10 calibration purity (exact `input_tokens` → `_context_fixed_tokens ≈
+  overhead`; **fails without the §4.6.4 fix — pins the invariant**); §6.13
+  two plugins → declaration-order concatenation. UI display comes in PH.4
+  (bridge ignores the event until then).
+- [ ] **PH.4 — Turn-end dispatch + UI display**
+  Spec: §4.6.5, §4.8. `_processing.py` `_process_message_loop`: on the
+  `if not tool_calls:` normal-exit path, after the `await emit(_turn_end_event(...))`
+  (~L392-394): `await emit_turn_end_hooks(agent, content)` — NOT on abort/timeout.
+  `ui/bridge.py`: `output_hook_applied` dispatch after the
+  `output_context_overflow` block (~L174-186), same `getattr` guard.
+  `ui/handler.py`: document the optional protocol method (~L344 docstring-block
+  pattern). `ui/interactive.py`: one dim line per event, e.g.
+  `⟐ yoker_memory: +1 addendum (allowed), +2 ephemeral (allowed)` (show
+  skipped/dropped when they occur). `ui/batch.py`: **always-printed stderr**
+  diagnostic, independent of `show_*` flags — precedent `output_context_overflow`
+  (~L367, "compaction alters what the model sees" rationale). Tests: §6.12
+  turn-end (tool-less AND tool-loop turns receive final content; not on abort;
+  missing method → no error), §6.7 fake-UI `output_hook_applied` dispatch.
+- [ ] **PH.5 — Approval gate end-to-end: trust matrix, failure isolation, session propagation**
+  Spec: §4.9 (resolved: **zero new wiring**). The gate (from PH.1) calls
+  `agent._approval_handler` with `kind="hook"`, `label = pipeline hook <plugin>
+  (<lifetime>)`, `preview` = contribution content (+ `plugin:`/`lifetime:`
+  summary line). Existing `cli/chat.py` `ui.confirm_approval` wiring + Session
+  propagation already reach every agent; git tool already exercises `kind="git"`
+  through the same channel. Verify the interactive approval panel renders
+  `kind="hook"` previews sensibly — a `kind`-specific header string is a
+  display-only tweak, flag it in the commit. Tests: §6.6 end-to-end
+  (auto_approve→allowed no handler call; untrusted+handler True/False;
+  untrusted+no handler (batch)→dropped; **gate applies to ephemeral too**);
+  §6.11 failure isolation (`on_user_message` raising → turn completes w/ warning,
+  no contribution); §6.14 approval handler propagates to spawned agents,
+  `aclose()` drains every agent's hooks.
+- [ ] **PH.6 — Demo plugin hooks (`examples/plugins/demo/yoker_plugin_demo`)**
+  Spec: §7. New `hooks.py` in the demo package: `TurnCounterHook`
+  (observation-only — logs prompts in `on_user_message`, response length in
+  `on_turn_end`; demonstrates no-contribution path + `getattr` guards) and
+  `AddendumDemoHook` (stored contribution
+  `{"role": "user", "content": "<demo-addendum>...</demo-addendum>"}` +, behind a
+  second flag, an ephemeral one — demonstrates both lifetimes AND the gate
+  end-to-end). **Config lives in `tools.py` (NO `config.py` in the demo —
+  verified):** extend `DemoPluginConfig` there with `demo_addendum: bool = False`,
+  `demo_ephemeral: bool = False`; factories return `None` when disabled (the
+  factory/opt-out pattern). Register `hooks=[...]` in `__YOKER_MANIFEST__`.
+  Demo README: enabling, the gate prompt, trusting via `auto_approve`. Demo is
+  load-trusted but NOT in `auto_approve` → the user sees the gate working.
+  Note: `tests/conftest.py` installs the demo plugin — manifest change must not
+  break existing demo tests.
+- [ ] **PH.7 — Docs, CHANGELOG, full-matrix verification**
+  Spec: §8, §11. `docs/plugins.md` — "Pipeline Hooks": manifest field, factory
+  contract, both lifetimes (spell out the exact-prefix cache trade-off), approval
+  gate + the TWO trust levels (`[plugins.trusted]` vs `[plugins.hooks]
+  auto_approve`), `HookAppliedEvent`, `<system-reminder>` content convention,
+  `aclose` lifecycle, trust note. `AGENTS.md` — module map (`core/hooks.py`) +
+  one architecture paragraph (extension point, fail-safe + gated contract).
+  `README.md` — plugin capabilities: tools / skills / agents / **hooks** / config.
+  `CHANGELOG.md` — Unreleased (→ 0.14.0): Added — Plugin pipeline hooks (both
+  lifetimes, approval-gated by default, `HookAppliedEvent`). Gates: `make check`
+  AND `make test-all` (3.11–3.14) green. After this lands unreleased on master,
+  `../yoker-memory` is built against it (see `analysis/yoker-memory-plan.md` §2;
+  umbrella entry "yoker-memory" in Other Deferred Items below).
+
 ### Code Quality
 
 - [ ] **Plugin config bootstrap: string annotations crash the CLI path + plugin fields leak into CLI**
@@ -257,7 +389,7 @@ Remaining tools and enhancements not pulled into pre-release:
 - [ ] **MBI-003 3.7 Auto-generate functions for detected skills/agents** — deferred per design doc section 10
 - [ ] **Evaluate basic instructions** — review examples like https://github.com/multica-ai/andrej-karpathy-skills/blob/main/CLAUDE.md
 - [ ] **`yoker init` config generation option** — option to generate config that only includes default overriding values
-- [ ] **yoker-memory** — set of functions available to LLM to store and retrieve information from long term memory. Based on research. Example starting point: GBrain -> https://github.com/garrytan/gbrain/blob/master/llms-full.txt
+- [ ] **yoker-memory** — long-term memory for yoker agents: background extraction of durable user facts from every prompt, stored memory addendum appended to each user message (approval-gated until trusted via `[plugins.hooks] auto_approve`), `recall` tool. **Fully designed 2026-12-06 — build docs:** `analysis/pipeline-hooks.md` (yoker-side generic plugin pipeline hooks, the 0.14.0 feature, implement FIRST) + `analysis/yoker-memory-plan.md` (the package, built against the unreleased yoker via editable path dep). All design decisions owner-ruled and locked — do not re-litigate, see the docs' decision tables. **(2026-12-06: the yoker-side seam is broken down into session-sized items PH.1–PH.7 at the TOP of the Backlog — work those first, always the top-most unchecked item; this entry remains the umbrella for the `../yoker-memory` package itself, which is built only after PH.7.)**
 - [ ] **yoker-dashboard** — a web interface on top of a running yoker instance offering a visual, point and click interface to the running agentic team. Inspiration: https://github.com/Bennettxai/FounderOS-DEMO
 - [ ] **Unknown config key detection — warn on removed/renamed settings**
   Clevis (via dacite) silently ignores TOML keys that don't map to dataclass fields. After the path guardrail redesign, old keys like `allowed_extensions`, `blocked_patterns`, `blocked_extensions`, and `protected_files` are silently dropped — the user gets no feedback that their config is stale. Investigate options: (a) post-load validation in Yoker that checks the raw TOML dict for known-removed keys and warns with migration guidance, or (b) upstream support in Clevis for a strict mode that rejects unknown keys.
