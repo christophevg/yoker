@@ -149,6 +149,26 @@ class Agent:
     self.tools.register_plugin_tools(loaded_plugins, self.config)
     self.skills.register_plugin_skills(loaded_plugins)
 
+    # Pipeline hooks: instantiate per agent via manifest-declared factories.
+    # Factory failure is isolated: log + skip (plugin inert, turn unaffected).
+    # Store (source, hook) PAIRS — the source (plugin package name from
+    # PluginComponents.source) is required downstream: collect tags each
+    # contribution plugin=<source> and the gate checks that name against
+    # config.plugins.hooks.auto_approve (§3.1). A bare hook list loses it.
+    self._pipeline_hooks: list[tuple[str, Any]] = []
+    for plugin in loaded_plugins:
+      for factory in getattr(plugin, "hooks", []):
+        try:
+          hook = factory(self.config)
+          if hook is not None:
+            self._pipeline_hooks.append((plugin.source, hook))
+        except Exception as e:
+          logger.warning("pipeline_hook_factory_failed", plugin=plugin.source, error=str(e))
+    # Per-turn ephemeral augmentation (set/cleared by process_message; see _processing).
+    self._turn_augmentation: list[dict[str, Any]] | None = None
+    if self._pipeline_hooks:
+      logger.info("pipeline_hooks_loaded", count=len(self._pipeline_hooks))
+
     # load own definition
     self.definition: AgentDefinition = self._resolve_agent_definition(agent_definition, agent_path)
 
@@ -769,6 +789,19 @@ class Agent:
       except asyncio.CancelledError:
         pass
     self._process_task = None
+    # Drain pipeline hooks (§4.5): optional close() per (source, hook) pair,
+    # exceptions logged, never propagated — aclose() must always complete.
+    for source, hook in getattr(self, "_pipeline_hooks", None) or []:
+      method = getattr(hook, "close", None)
+      if method is None:
+        continue
+      try:
+        if asyncio.iscoroutinefunction(method):
+          await method()
+        else:
+          method()
+      except Exception as e:
+        logger.warning("pipeline_hook_close_error", plugin=source, error=str(e))
 
   def __del__(self) -> None:
     """Safety net: cancel the process-consumer and watchdog tasks if still pending.

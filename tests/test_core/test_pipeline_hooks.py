@@ -21,7 +21,7 @@ end to end at the pure-function level).
 
 import sys
 from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -503,3 +503,227 @@ class TestConfigAndLoaderPlumbing:
 
     with pytest.raises(AttributeError):
       _ = yoker.plugins.definitely_not_an_attribute
+
+
+class _RecordingFactory:
+  """Factory stand-in for §6.2: records calls, returns a configured result."""
+
+  def __init__(self, result=None, exc=None):
+    self.result = result
+    self.exc = exc
+    self.calls = []
+
+  def __call__(self, config):
+    self.calls.append(config)
+    if self.exc is not None:
+      raise self.exc
+    return self.result
+
+
+class _ClosableHook:
+  """Hook with an optional close(): records invocations, optionally raises."""
+
+  def __init__(self, exc=None):
+    self.exc = exc
+    self.closed = 0
+
+  async def close(self):
+    self.closed += 1
+    if self.exc is not None:
+      raise self.exc
+
+
+class _CloselessHook:
+  """Hook without close() — the optional-method skip case."""
+
+
+def _plugin(hooks=(), tools=(), skills=(), agents=(), source="hooky"):
+  """PluginComponents stand-in for Agent.__init__ consumption."""
+  return PluginComponents(
+    tools=list(tools), skills=list(skills), agents=list(agents), source=source, hooks=list(hooks)
+  )
+
+
+# Requires a real Agent construction — deferred import (pulls the full stack).
+from yoker.core import Agent  # noqa: E402
+from yoker.core.thinking import ThinkingMode  # noqa: E402
+
+_AGENT_KWARGS = {
+  "thinking_mode": ThinkingMode.OFF,
+  "parse_cli_args": False,
+  "console_logging": False,
+  "backend": MagicMock(),
+}
+
+
+class _AgentFactory:
+  """Build real agents with a patched load_plugins returning our plugins."""
+
+  @staticmethod
+  def build(config, plugins):
+    with patch("yoker.core.load_plugins", create=True, return_value=iter(plugins)):
+      return Agent(config=config, **_AGENT_KWARGS)
+
+
+@pytest.fixture()
+def agent_config(tmp_path):
+  """Config shaped for Agent.__init__ (mirrors test_tool_args_hook.py)."""
+  config = Config()
+  config.enabled = True
+  config.tools = MagicMock()
+  config.skills = MagicMock()
+  config.plugins.enabled = True
+  config.plugins.trusted = {"hooky": True}
+  config.agents.directories = (str(tmp_path),)
+  config.agents.namespaces = ()
+  config.backend.provider = "ollama"
+  config.backend.ollama.base_url = "http://localhost:11434"
+  config.backend.ollama.model = "test-model"
+  config.permissions.filesystem_paths = ()
+  config.tools.allowed_commands = ()
+  return config
+
+
+class TestAgentHookWiring:
+  """§6.2: Agent.__init__ collects hooks via manifest factories."""
+
+  def test_factory_called_once_per_agent_with_config(self, agent_config) -> None:
+    factory = _RecordingFactory(result=_ClosableHook())
+    agent = _AgentFactory.build(agent_config, [_plugin([factory])])
+    assert factory.calls == [agent.config]  # one call, agent's config
+    assert isinstance(agent.config, Config)
+
+  def test_stores_source_hook_pairs(self, agent_config) -> None:
+    hook = _ClosableHook()
+    factory = _RecordingFactory(result=hook)
+    agent = _AgentFactory.build(agent_config, [_plugin([factory])])
+    assert agent._pipeline_hooks == [("hooky", hook)]
+
+  def test_factory_none_opts_out(self, agent_config) -> None:
+    factory = _RecordingFactory(result=None)
+    agent = _AgentFactory.build(agent_config, [_plugin([factory])])
+    assert agent._pipeline_hooks == []
+    assert agent._turn_augmentation is None
+
+  def test_raising_factory_skipped_with_warning(self, agent_config) -> None:
+    failing = _RecordingFactory(exc=RuntimeError("boom"))
+    working = _RecordingFactory(result=_ClosableHook())
+    agent = _AgentFactory.build(agent_config, [_plugin([failing, working])])
+    assert agent._pipeline_hooks == [("hooky", working.result)]
+    with patch("yoker.core.logger") as mock_logger:
+      agent2 = _AgentFactory.build(agent_config, [_plugin([failing])])
+    assert agent2._pipeline_hooks == []
+    assert any(
+      c.args[0] == "pipeline_hook_factory_failed" and c.kwargs.get("plugin") == "hooky"
+      for c in mock_logger.warning.call_args_list
+    )
+
+  def test_count_logged_when_hooks_loaded(self, agent_config) -> None:
+    config = Config()
+    config.enabled = True
+    config.tools = MagicMock()
+    config.skills = MagicMock()
+    plugins = [
+      _plugin([_RecordingFactory(result=_ClosableHook())], source="a"),
+      _plugin([_RecordingFactory(result=_ClosableHook()), _RecordingFactory(None)], source="b"),
+    ]
+    with (
+      patch("yoker.core.load_plugins", create=True, return_value=iter(plugins)),
+      patch("yoker.core.logger") as mock_logger,
+    ):
+      Agent(config=config, **_AGENT_KWARGS)
+    assert any(
+      c.args[0] == "pipeline_hooks_loaded" and c.kwargs.get("count") == 2
+      for c in mock_logger.info.call_args_list
+    )
+
+  def test_zero_hooks_no_warning(self, agent_config) -> None:
+    with (
+      patch("yoker.core.load_plugins", create=True, return_value=iter([])),
+      patch("yoker.core.logger") as mock_logger,
+    ):
+      agent = Agent(config=agent_config, **_AGENT_KWARGS)
+    assert agent._pipeline_hooks == []
+    assert agent._turn_augmentation is None
+    assert not any(c.args[0] == "pipeline_hooks_loaded" for c in mock_logger.info.call_args_list)
+    assert not any(
+      c.args[0] == "pipeline_hook_factory_failed" for c in mock_logger.warning.call_args_list
+    )
+
+  def test_multiple_plugins_hooks_concatenated(self, agent_config) -> None:
+    h1, h2 = _ClosableHook(), _ClosableHook()
+    plugins = [
+      _plugin([_RecordingFactory(result=h1)], source="one"),
+      _plugin([_RecordingFactory(result=h2)], source="two"),
+    ]
+    agent = _AgentFactory.build(agent_config, plugins)
+    assert agent._pipeline_hooks == [("one", h1), ("two", h2)]
+
+  def test_legacy_plugin_components_without_hooks(self, agent_config) -> None:
+    # Components built by older loader versions lack the hooks attribute.
+    legacy = SimpleNamespace(tools=[], skills=[], agents=[], source="legacy")
+    agent = _AgentFactory.build(agent_config, [legacy])
+    assert agent._pipeline_hooks == []
+
+
+class TestAgentAcloseDrain:
+  """§6.14 (drain part): aclose() closes hooks; raising close() is isolated."""
+
+  async def test_aclose_awaits_every_hook_close(self, agent_config) -> None:
+    h1, h2 = _ClosableHook(), _ClosableHook()
+    agent = _AgentFactory.build(
+      agent_config, [_plugin([_RecordingFactory(h1), _RecordingFactory(h2)])]
+    )
+    await agent.aclose()
+    assert h1.closed == 1 and h2.closed == 1
+
+  async def test_closeless_hook_skipped(self, agent_config) -> None:
+    closeless = _CloselessHook()
+    agent = _AgentFactory.build(agent_config, [_plugin([_RecordingFactory(closeless)])])
+    await agent.aclose()  # no AttributeError
+
+  async def test_raising_close_isolated_aclose_completes(self, agent_config) -> None:
+    bad = _ClosableHook(exc=RuntimeError("boom"))
+    good = _ClosableHook()
+    agent = _AgentFactory.build(
+      agent_config, [_plugin([_RecordingFactory(bad), _RecordingFactory(good)])]
+    )
+    with patch("yoker.core.logger") as mock_logger:
+      await agent.aclose()
+    assert good.closed == 1  # drain continued past the raiser
+    assert any(
+      c.args[0] == "pipeline_hook_close_error" and c.kwargs.get("plugin") == "hooky"
+      for c in mock_logger.warning.call_args_list
+    )
+
+  async def test_aclose_without_pipeline_hooks(self, agent_config) -> None:
+    with patch("yoker.core.load_plugins", create=True, return_value=iter([])):
+      agent = Agent(config=agent_config, **_AGENT_KWARGS)
+    agent._pipeline_hooks = []  # explicit no-hooks agent
+    await agent.aclose()  # completes, no error
+
+  async def test_paired_agent_shares_lifecycle(self, agent_config) -> None:
+    """The (source, hook) pair shape is what hooks.py helpers iterate."""
+    hook = _ClosableHook()
+    agent = _AgentFactory.build(agent_config, [_plugin([_RecordingFactory(hook)])])
+    for source, h in agent._pipeline_hooks:
+      assert isinstance(source, str) and h is hook
+
+
+class TestSpawnedAgentsOwnInstances:
+  """§6.2/§4.5: each Agent instantiation calls factories afresh."""
+
+  def test_two_agents_get_distinct_hook_instances(self, agent_config) -> None:
+    calls = []
+
+    def factory(config):
+      calls.append(config)
+      return _ClosableHook()  # real factories construct per call
+
+    agent1 = _AgentFactory.build(agent_config, [_plugin([factory])])
+    agent2 = _AgentFactory.build(agent_config, [_plugin([factory])])
+    # Exactly one factory call PER AGENT construction.
+    assert len(calls) == 2
+    assert calls[0] is agent1.config and calls[1] is agent2.config
+    (_, hook1), (_, hook2) = agent1._pipeline_hooks[0], agent2._pipeline_hooks[0]
+    assert hook1 is not hook2  # each agent owns its own hook instance
