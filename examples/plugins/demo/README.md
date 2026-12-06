@@ -112,6 +112,17 @@ load-trust lets the plugin run at all; injection-trust lets its hook
 contributions bypass the per-turn gate. The observation hook needs no
 approval — it contributes nothing.
 
+### What you see per configuration
+
+Depending on how the plugin is set up, hook feedback ranges from invisible
+to a per-turn approval panel:
+
+| Configuration | What you see |
+|---------------|--------------|
+| Load-trusted, **no** `[tools.yoker_plugin_demo]` flags | Plugin loads and the observation hook is installed, but **nothing visible** — its logs are INFO level; set `[logging] level = "INFO"` to see them. |
+| Demo flags set, **no** `auto_approve` | Every turn shows the **"Pipeline hook"** approval panel (`y`/`N`); the answer is reflected in the `⟐` summary line (`allowed`/`skipped`). |
+| Demo flags set **and** `auto_approve` set | No prompt — `⟐ yoker_plugin_demo: +1 addendum, +1 ephemeral` appears directly. This is the auto-approve path: adding `auto_approve` is what removes the panel. |
+
 ## Structure
 
 ```

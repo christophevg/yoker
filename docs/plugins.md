@@ -445,6 +445,28 @@ when everything was rejected. The interactive UI renders a dim summary
 line; batch mode prints one line to stderr, so a silent drop in an
 unattended run is still visible in the logs.
 
+### Seeing It Work
+
+What is visible depends almost entirely on configuration — using the demo
+plugin as example:
+
+- Plugin load-trusted, demo flags **not** set: the observation hook is
+  installed, but nothing is injected and nothing is shown.
+- Demo flags set, **no** `auto_approve`: every turn shows the "Pipeline
+  hook" approval panel; the dim `⟐` summary line reflects the per-turn
+  outcome (`allowed`/`skipped`).
+- Demo flags set **and** `auto_approve` set: no prompt — the `⟐` summary
+  line (e.g. `yoker_plugin_demo: +1 addendum, +1 ephemeral`) appears
+  directly.
+
+Interactive mode shows the approval panel and the dim `⟐` one-liner;
+batch mode always prints a `# Hooks:` line to stderr.
+
+Diagnostic: hook **installation** itself logs
+`pipeline_hooks_loaded count=N` at INFO level. With
+`[logging] level = "INFO"` you can verify that hooks are installed
+before anything is injected.
+
 ### Validation Rules
 
 Yoker validates every returned item before it is gate-checked:
