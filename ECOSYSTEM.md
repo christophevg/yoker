@@ -90,7 +90,11 @@ Backlog totals at migration start: core 60 · test 39 · chat 16 · assistant 5.
 - **W4 — yoker-test** (not yet published — clean slate) **+ yoker-memory**
   (against a released core; pipeline-hooks dependency floor)
 - **W5 — integrations & ideas**: yoker-chat fate (bridge vs deprecate) ·
-  yoker-dashboard · yoker-macos-app · yoker-ios-app scoping (Ⓓ3 gate)
+  yoker-dashboard · yoker-macos-app · yoker-ios-app scoping (Ⓓ3 gate) ·
+  docs topology landing (DEC-19: per-project RTD sites + small program
+  front door on the umbrella — **flagged check: the RTD project's git
+  binding currently still points at the monolith-era repo and silently
+  tracks `christophevg/yoker` after the cutover until moved**)
 
 ## 5. Reference records elsewhere
 

@@ -142,6 +142,23 @@ alongside as waves demand it.
 - **W5 — integrations & ideas**: yoker-chat fate (repurpose as roomz
   bridge OR deprecate — both open) · yoker-dashboard · yoker-macos-app ·
   yoker-ios-app scoping (gated by the shared-instance/API discussion Ⓓ3).
+  Also W5+ (docs): per DEC-19, each project maintains its own RTD site;
+  the `yoker` umbrella runs a small program site (positioning + dispatch
+  links); the RTD project's git binding moves at that wave.
+
+**DEC-19 — Documentation topology: per-project RTD sites + program
+front door.** Each project (yoker-core first, satellites as they earn
+docs) maintains its **own** Read-the-Docs site next to its code — doc
+changes ride feature PRs (strongest anti-drift property). The `yoker`
+umbrella maintains a small program-level site: positioning, ecosystem
+dispatch links to each sub-project's RTD site, program records rendered
+for browsing. Consequences: at that wave the RTD project's **git binding
+moves** to `christophevg/yoker` (the currently-bound monolith site
+silently tracks the repurposed repo until then — flagged check in
+ECOSYSTEM.md); yoker-core's `docs/` content stays until a wave moves
+site-level concerns; alternatives A (docs into umbrella), B (separate
+yoker-docs repo — rejected: A's costs at a second remove), and C
+(in-umbrella aggregation build) were weighed and passed over.
 
 **DEC-13 — Extract examples & demos to a separate repository.**
 Owner ruling: the demo/examples content currently living inside yoker-core
@@ -150,8 +167,8 @@ screenshot scripts, related media/scripts) moves to its own repository —
 `yoker-examples` or `yoker-demos` (name pending owner decision). Until then,
 work on that content is minimized: in sub-wave A only the *required* dep
 repoint (`yoker>=0.4.0` → `yoker-core>=0.14.0`, forced by the dist rename's
-workspace resolution) is applied; floor bumps and URL updates are deferred
-to the extraction wave. Consequence to resolve at extraction: after leaving
+workspace resolution, plus metadata/URL/floor conformance already applied)
+is applied; further refinement is deferred to the extraction wave. Consequence to resolve at extraction: after leaving
 yoker-core, the demo plugin must become a **published package** (or a
 workspace-independent path dep), since core's pipeline-hooks tests exercise
 functionality through it. Placement in the work order: pending owner call
