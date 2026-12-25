@@ -1,0 +1,19 @@
+yoker-core
+
+# satellites
+yoker-chat
+yoker-memory
+yoker-test
+
+# demo projects
+yoker-assistant
+yoker-writing-assistant
+
+# website
+yoker.dev
+
+# locals
+local
+*.local
+yoker.toml
+SESSION.md

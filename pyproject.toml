@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "yoker"
+version = "0.14.0"
+description = "Yoker — a Python-first agent harness framework (top-level aggregating package; installs the yoker-core SDK)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [
+  {name = "Christophe VG", email = "contact@christophe.vg"}
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Typing :: Typed",
+]
+keywords = ["agent", "llm", "ollama", "ai", "harness"]
+
+# The aggregator carries NO code and NO console script of its own
+# (DEC-08): it exists so the `yoker` name on PyPI keeps its meaning —
+# `pip install yoker` / `uvx yoker` — while the SDK itself develops in
+# yoker-core. The version pin follows DEC-11: lock-step minors, free
+# patches (a yoker-core patch release is picked up without an
+# aggregator release).
+dependencies = [
+  "yoker-core~=0.14.0",
+]
+
+# Extras forwarding (DEC-08): aggregator extras resolve into yoker-core
+# extras. Satellite packages (chat CLI, etc.) will be added here
+# floor-only per DEC-11 as they are extracted.
+[project.optional-dependencies]
+docs = [
+  "yoker-core[docs]~=0.14.0",
+]
+magic = [
+  "yoker-core[magic]~=0.14.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/christophevg/yoker"
+Repository = "https://github.com/christophevg/yoker"
+Issues = "https://github.com/christophevg/yoker/issues"
+
+# NOTE (verify at build): a metadata-only wheel needs hatchling's
+# bypass-selection so the wheel carries only dist-info (no import
+# package).
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "pyproject.toml",
+  "README.md",
+  "CHANGELOG.md",
+  "LICENSE",
+]
+
+[tool.uv]
+no-build = false
