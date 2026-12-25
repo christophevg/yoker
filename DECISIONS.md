@@ -1,6 +1,6 @@
 # DECISIONS.md — Yoker Program Decision Log
 
-> Consolidated register of program-level rulings (recorded 2026-12-23,
+> Consolidated register of program-level rulings (recorded 2026-12-25,
 > stage-setting + refinement session). Each entry states the current truth.
 > New rulings are appended as new entries; when a ruling changes an existing
 > one, the log is re-consolidated so entries always reflect present state.

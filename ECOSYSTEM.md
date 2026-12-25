@@ -40,7 +40,7 @@
 
 Legend: 🧰 exists, scope pending · 💭 idea only — boundaries undefined.
 
-## 2. Project inventory (state at 2026-12-23)
+## 2. Project inventory (state at 2026-12-25)
 
 | Folder | PyPI | Version | Git | Notes |
 |---|---|---|---|---|
