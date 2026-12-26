@@ -174,3 +174,20 @@ workspace-independent path dep), since core's pipeline-hooks tests exercise
 functionality through it. Placement in the work order: pending owner call
 (lean folded into W2 as an added item, or a dedicated mini-wave on W1's
 tail — before W2's conformance pass touches core-adjacent projects).
+
+
+**DEC-20 — W2 namespace ruling + execution mode.** (1) Demo packages
+(yoker-assistant, yoker-writing-assistant) KEEP their flat import names
+(`yoker_assistant`, `yoker_writing_assistant`) — the `yoker.*` portions
+model (DEC-10) applies to satellites installed alongside the SDK (W3+:
+yoker-cli, yoker-test, yoker-memory), not to standalone demos/plugins
+that call into yoker as SDK; consistent with existing flat plugin names
+(pkgq, yoker-plugin-demo). DEC-10's demo-package question resolves to
+"no migration wave needed"; reversible at W3 if satellite adoption
+suggests otherwise. (2) W2 executes as two dispatched one-shot agents,
+one per demo package, running the conformance checklist (verbatim
+STANDARDS.md copy, pyproject/Makefile/CI conformance, `.python-version`,
+AGENTS.md content model per DEC-07) plus JIT TODO→issues migration for
+yoker-assistant per DEC-03 (writing-assistant has no TODO). No version
+bumps, no CHANGELOG edits, no push, no publish — commits stay local for
+owner push.
