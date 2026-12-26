@@ -4,6 +4,7 @@ yoker-core
 yoker-chat
 yoker-memory
 yoker-test
+yoker-cli
 
 # demo projects
 yoker-assistant
@@ -17,3 +18,7 @@ local
 *.local
 yoker.toml
 SESSION.md
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

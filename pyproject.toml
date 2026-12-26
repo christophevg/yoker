@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yoker"
-version = "0.14.1"
+version = "0.15.0"
 description = "Yoker — a Python-first agent harness framework (top-level aggregating package; installs the yoker-core SDK)"
 readme = "README.md"
 license = {text = "MIT"}
@@ -25,19 +25,19 @@ classifiers = [
 ]
 keywords = ["agent", "llm", "ollama", "ai", "harness"]
 
-# The aggregator carries NO code of its own; it owns the `yoker` NAME
-# and, since 0.14.1 (DEC-21), the console script — which resolves into
-# yoker-core's `yoker.__main__:main` (always co-installed via the
-# dependency below). Exactly one dist declares the `yoker` script at
-# any time (DEC-09); yoker-core dropped its declaration in 0.14.1.
-# The version pin follows DEC-11: lock-step minors, free patches (a
-# yoker-core patch release is picked up without an aggregator release).
+# The umbrella owns the `yoker` NAME and console script (DEC-09; one
+# declarer at any time). Since DEC-22 the script resolves into the
+# umbrella's own dispatcher — the FIRST umbrella code, living in the
+# `yoker_dispatch` import package (NOT `yoker`): the umbrella's single
+# module never overlaps yoker-core's `site-packages/yoker/` tree
+# (DEC-22 ruling — `yoker/__init__.py` stays core-owned). The version
+# pin follows DEC-11: lock-step minors, free patches.
 dependencies = [
   "yoker-core~=0.14.0",
 ]
 
 [project.scripts]
-yoker = "yoker.__main__:main"
+yoker = "yoker_dispatch.__main__:main"
 
 # Extras forwarding (DEC-08): aggregator extras resolve into yoker-core
 # extras. Satellite packages (chat CLI, etc.) will be added here
@@ -55,11 +55,15 @@ Homepage = "https://github.com/christophevg/yoker"
 Repository = "https://github.com/christophevg/yoker"
 Issues = "https://github.com/christophevg/yoker/issues"
 
-# NOTE (verify at build): a metadata-only wheel needs hatchling's
-# bypass-selection so the wheel carries only dist-info (no import
-# package).
+# DEC-22: the umbrella ships exactly one module package
+# (`yoker_dispatch/__main__.py` — the pop-and-delegate dispatcher),
+# in its own import namespace: zero overlap with core's `yoker` tree.
+# The wheel audit (`make verify-wheel`) enforces the exact file set:
+# dist-info + yoker_dispatch/__init__.py + yoker_dispatch/__main__.py.
+# DEC-08's "no import package" is superseded by DEC-22's
+# "own-namespace-only" ruling.
 [tool.hatch.build.targets.wheel]
-bypass-selection = true
+packages = ["src/yoker_dispatch"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -67,6 +71,16 @@ include = [
   "README.md",
   "CHANGELOG.md",
   "LICENSE",
+  "src/",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-mock>=3.10.0",
 ]
 
 [tool.uv]

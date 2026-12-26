@@ -22,30 +22,61 @@ env-run: ## Install runtime dependencies only
 
 ## Code Quality
 
-lint: ## Check code for linting issues (uvx — the aggregator ships no dev tooling)
-	uvx ruff check .
+lint: ## Check code for linting issues (uvx — ruff over the dispatcher)
+	uvx ruff check src tests
 
 format-check: lint  ## Verify code quality (no fixes applied)
 
-check: format-check ## Run all quality checks (aggregator: packaging-only)
+test: ## Run dispatcher tests
+	uv run pytest tests
+
+check: format-check test ## Run all quality checks
 
 ## Build & Publish
 
 build: ## Build distribution packages
 	uv build
 
-verify-wheel: ## List contents of built wheels (aggregator: metadata-only audit)
+verify-wheel: ## List contents of built wheels (umbrella: exact file-set audit)
 	@for f in dist/*.whl; do \
 		echo "=== $$f ==="; \
 		unzip -l "$$f"; \
 	done
+	@echo "Verifying exact wheel file set (dist-info + yoker_dispatch/{__init__,__main__}.py)..."; \
+	declare -a violations=(); \
+	number_of_wheels=$$(ls dist/*.whl 2>/dev/null | wc -l | tr -d ' '); \
+	if [ "$$number_of_wheels" -eq 0 ]; then echo "ERROR: no wheel in dist/"; exit 1; fi; \
+	for f in dist/*.whl; do \
+		for entry in $$(unzip -Z1 "$$f"); do \
+			case "$$entry" in \
+				*.dist-info/*) ;; \
+				yoker_dispatch/__init__.py) ;; \
+				yoker_dispatch/__main__.py) ;; \
+				*) violations+=("$$entry");; \
+			esac; \
+		done; \
+	done; \
+	if [ "$${#violations[@]}" -ne 0 ]; then \
+		echo "ERROR: unexpected files in wheel:"; \
+		for v in "$${violations[@]}"; do echo "  $$v"; done; \
+		exit 1; \
+	fi; \
+	echo "OK: wheel carries exactly dist-info + yoker_dispatch/{__init__,__main__}.py"
 
 pre-publish: check ## Pre-publication checks
 	@echo "Checking for relative image paths in README..."
 	@grep -n '!\[.*](media/' README.md && (echo "ERROR: Relative image paths found - use raw GitHub URLs for PyPI"; exit 1) || echo "OK: No relative image paths"
-	@echo "Checking no import package ships..."
-	@if [ -d src ]; then echo "ERROR: aggregator must not ship src/ (DEC-08)"; exit 1; fi
-	@echo "OK: no src/ tree"
+	@echo "Checking the umbrella ships exactly its dispatcher package..."
+	@if [ -d src ]; then \
+		files=$$(find src/yoker_dispatch -name '*.py' -not -path '*/__pycache__/*'); \
+		expected=$$'src/yoker_dispatch/__init__.py\nsrc/yoker_dispatch/__main__.py'; \
+		if [ "$$files" != "$$expected" ]; then \
+			echo "ERROR: umbrella must ship exactly src/yoker_dispatch/{__init__,__main__}.py (DEC-22)"; \
+			echo "Found:"; echo "$$files"; \
+			exit 1; \
+		fi; \
+	fi
+	@echo "OK: dispatcher package file set"
 	@echo "Pre-publication checks passed"
 
 upload: ## Upload to PyPI (DON'T USE UNLESS NEEDED - USE: publish target)
