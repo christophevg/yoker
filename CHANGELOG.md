@@ -5,6 +5,19 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## 0.14.1 — 2026-12-26
+
+### Added
+- **The `yoker` console script is now declared by this package** (DEC-21):
+  the script resolves into yoker-core's `yoker.__main__:main` (always
+  co-installed). `uvx yoker` no longer warns that the executable comes
+  from a dependency.
+- **Command router** (shipped in yoker-core 0.14.1): `yoker version` and
+  `yoker help` are stable built-ins; packages register additional
+  commands via their plugin manifest (`CommandSpec`), namespaced by
+  default (`yoker-cli` → `yoker cli …`). The flat 0.14.x layout and the
+  bare-`yoker`→chat shortcut remain until 0.15.0 (DEC-21 lifecycle).
+
 ## 0.14.0 — 2026-12-25
 
 ### Changed

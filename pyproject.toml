@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yoker"
-version = "0.14.0"
+version = "0.14.1"
 description = "Yoker — a Python-first agent harness framework (top-level aggregating package; installs the yoker-core SDK)"
 readme = "README.md"
 license = {text = "MIT"}
@@ -25,15 +25,19 @@ classifiers = [
 ]
 keywords = ["agent", "llm", "ollama", "ai", "harness"]
 
-# The aggregator carries NO code and NO console script of its own
-# (DEC-08): it exists so the `yoker` name on PyPI keeps its meaning —
-# `pip install yoker` / `uvx yoker` — while the SDK itself develops in
-# yoker-core. The version pin follows DEC-11: lock-step minors, free
-# patches (a yoker-core patch release is picked up without an
-# aggregator release).
+# The aggregator carries NO code of its own; it owns the `yoker` NAME
+# and, since 0.14.1 (DEC-21), the console script — which resolves into
+# yoker-core's `yoker.__main__:main` (always co-installed via the
+# dependency below). Exactly one dist declares the `yoker` script at
+# any time (DEC-09); yoker-core dropped its declaration in 0.14.1.
+# The version pin follows DEC-11: lock-step minors, free patches (a
+# yoker-core patch release is picked up without an aggregator release).
 dependencies = [
   "yoker-core~=0.14.0",
 ]
+
+[project.scripts]
+yoker = "yoker.__main__:main"
 
 # Extras forwarding (DEC-08): aggregator extras resolve into yoker-core
 # extras. Satellite packages (chat CLI, etc.) will be added here

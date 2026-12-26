@@ -191,3 +191,24 @@ AGENTS.md content model per DEC-07) plus JIT TODO→issues migration for
 yoker-assistant per DEC-03 (writing-assistant has no TODO). No version
 bumps, no CHANGELOG edits, no push, no publish — commits stay local for
 owner push.
+
+**DEC-21 — Command router & console-script handover (executed 0.14.1).**
+Trigger: `uvx yoker` warned "executable named `yoker` … available via the
+**namespaced** registration (`yoker cli chat`, not flat); muscle memory
+carries no compat duty; shortcut lifecycle: for 0.14.x `uvx yoker` stays
+the old shortcut for `yoker chat`, replaced at 0.15.0 by `yoker cli` →
+`yoker cli chat`. Architecture (adopts the split-analysis router design;
+yoker-test's P3.1–P3.3 consumed here, P3.4–P3.6 remain):
+- yoker-core: `CommandSpec` + `PluginManifest.commands`/`config_sections`;
+  router in `yoker/cli/router.py`; thin `yoker/__main__` wiring core built-ins
+  (chat default, run/loop/inspect/init/config/container) + `version`/`help`
+  builtins; discovery over installed yoker-prefixed dists' manifests, names
+  auto-derived from dist name (`yoker-cli` → `cli`), explicit wins, unique-path
+  collision warnings; known-provider install hints for absent namespaces.
+- Script handover executed EARLY (DEC-09 mechanics unchanged): yoker-core
+  drops `[project.scripts] yoker` in 0.14.1; the aggregator (yoker 0.14.1)
+  declares `yoker = "yoker.__main__:main"` — one declarer at all times,
+  `uvx yoker` silent.
+- W3 renumber: extraction releases yoker 0.14.2 (was 0.14.1 in DEC-12).
+- Bonus: DEC-08.3's `uvx yoker`→`uvx yoker-cli` instruction migration is
+  obsolete — `uvx yoker` remains the eternal top-level entry.
