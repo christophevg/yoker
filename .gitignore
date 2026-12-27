@@ -1,5 +1,9 @@
 yoker-core
 
+# demo/examples
+yoker-examples
+yoker-plugin-demo
+
 # satellites
 yoker-chat
 yoker-memory
