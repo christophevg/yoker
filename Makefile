@@ -10,7 +10,7 @@ endif
 
 -include ~/.yoker/Makefile
 
-.PHONY: help env-dev env-run check lint format-check test build verify-wheel pre-publish publish publish-test upload docs docs-view clean clean-all
+.PHONY: help env-dev env-run install-pythons check lint format-check test test-all test-py313 build verify-wheel pre-publish publish publish-test upload docs docs-view clean clean-all
 
 ## Environment
 
@@ -19,6 +19,9 @@ env-dev: ## Install dependencies (runtime + extras; aggregator has no dev group)
 
 env-run: ## Install runtime dependencies only
 	uv sync --no-dev
+
+install-pythons: ## Install Python 3.11, 3.12, 3.13
+	uv python install 3.11 3.12 3.13
 
 ## Code Quality
 
@@ -30,7 +33,15 @@ format-check: lint  ## Verify code quality (no fixes applied)
 test: ## Run dispatcher tests
 	uv run pytest tests
 
+test-all: ## Run tests on all Python versions (tox)
+	uv run tox
+
+test-py313: ## Run tests on Python 3.13
+	uv run tox -e py313
+
 check: format-check test ## Run all quality checks
+
+check-all: format-check test-all ## Run all quality checks and test all
 
 ## Documentation
 
@@ -71,7 +82,7 @@ verify-wheel: ## List contents of built wheels (umbrella: exact file-set audit)
 	fi; \
 	echo "OK: wheel carries exactly dist-info + yoker_dispatch/{__init__,__main__}.py"
 
-pre-publish: check ## Pre-publication checks
+pre-publish: check-all ## Pre-publication checks (run before publishing, all Python versions)
 	@echo "Checking for relative image paths in README..."
 	@grep -n '!\[.*](media/' README.md && (echo "ERROR: Relative image paths found - use raw GitHub URLs for PyPI"; exit 1) || echo "OK: No relative image paths"
 	@echo "Checking the umbrella ships exactly its dispatcher package..."

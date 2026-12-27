@@ -25,6 +25,9 @@ yoker.toml
 SESSION.md
 __pycache__/
 *.pyc
+# test artifacts
 .pytest_cache/
+.coverage
+.tox/
 .ruff_cache/
 docs/_build/
