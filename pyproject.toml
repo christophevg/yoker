@@ -40,14 +40,22 @@ dependencies = [
 yoker = "yoker_dispatch.__main__:main"
 
 # Extras forwarding (DEC-08): aggregator extras resolve into yoker-core
-# extras. Satellite packages (chat CLI, etc.) will be added here
-# floor-only per DEC-11 as they are extracted.
+# extras. Satellite extras (DEC-11 floor-only pins) use the DISPATCHER
+# NAMESPACE as key — mirroring the dispatcher's KNOWN_PROVIDERS and the
+# docs dispatch table. Only satellites that are READY to publish get an
+# extra; today that is cli alone (test/memory ride their own waves).
+# Requesting a not-yet-published satellite extra from PyPI fails with a
+# clean pip error; local development resolves these via the
+# [tool.uv.sources] mapping below.
 [project.optional-dependencies]
 docs = [
   "yoker-core[docs]~=0.14.0",
 ]
 magic = [
   "yoker-core[magic]~=0.14.0",
+]
+cli = [
+  "yoker-cli>=0.1.0",
 ]
 
 [project.urls]
@@ -82,6 +90,17 @@ dev = [
   "pytest>=8.0.0",
   "pytest-mock>=3.10.0",
 ]
+
+# LOCAL-DEV ONLY (STANDARDS §2 "removed before publish"): the satellite
+# dist is not on PyPI yet; while this section exists, the yoker-cli
+# extra resolves from the gitignored sibling folder so
+# `uv sync --all-extras` (env-dev → check) works against the
+# unpublished satellite. `make pre-publish` FAILS while the section is
+# present (guarded); publish removes it in the same commit as the
+# release version bump (yoker-cli on PyPI resolves the extra from then
+# on).
+[tool.uv.sources]
+yoker-cli = { path = "yoker-cli" }
 
 [tool.uv]
 no-build = false

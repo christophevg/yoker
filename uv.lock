@@ -436,20 +436,36 @@ wheels = [
 [[package]]
 name = "clevis"
 version = "0.8.0"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "../clevis" }
 dependencies = [
     { name = "dacite" },
     { name = "rich" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/91/53/84dfe577982919dbf09fb9a55c8c68c95675e3a5badc1e3362c6da1943a7/clevis-0.8.0.tar.gz", hash = "sha256:930f84c85bde33d6904f1bdc481d33ed1e7e29c9a9aa2f6866f231b70c8dda21", size = 303248, upload-time = "2026-11-23T14:08:50.95Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/01/32/6ed2e1c11aa6066f0a8f10ec20bb7782dd6c7c58da0974a59383952774bf/clevis-0.8.0-py3-none-any.whl", hash = "sha256:7a7aaea811ac10b0765895ec6cb4855745d603e438acf696dbeca2a88901f8bb", size = 41005, upload-time = "2026-11-23T14:08:49.732Z" },
 ]
 
 [package.optional-dependencies]
 tomlev = [
     { name = "tomlev" },
 ]
+
+[package.metadata]
+requires-dist = [
+    { name = "dacite" },
+    { name = "envtoml", marker = "extra == 'envtoml'" },
+    { name = "keyring", marker = "extra == 'keyring'", specifier = ">=25" },
+    { name = "mypy", marker = "extra == 'dev'" },
+    { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "pytest", marker = "extra == 'dev'" },
+    { name = "pytest-cov", marker = "extra == 'dev'" },
+    { name = "rich", specifier = ">=15.0.0" },
+    { name = "ruff", marker = "extra == 'dev'" },
+    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.0.0" },
+    { name = "sphinx-rtd-theme", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "tomlev", marker = "extra == 'tomlev'" },
+    { name = "tomli", marker = "extra == 'tomli'" },
+    { name = "tox", marker = "extra == 'dev'" },
+    { name = "twine", marker = "extra == 'dev'", specifier = ">=6.2" },
+]
+provides-extras = ["tomli", "envtoml", "tomlev", "keyring", "dev", "docs"]
 
 [[package]]
 name = "click"
@@ -2915,6 +2931,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+cli = [
+    { name = "yoker-cli" },
+]
 docs = [
     { name = "yoker-core", extra = ["docs"] },
 ]
@@ -2930,11 +2949,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "yoker-cli", marker = "extra == 'cli'", directory = "yoker-cli" },
     { name = "yoker-core", specifier = "~=0.14.0" },
     { name = "yoker-core", extras = ["docs"], marker = "extra == 'docs'", specifier = "~=0.14.0" },
     { name = "yoker-core", extras = ["magic"], marker = "extra == 'magic'", specifier = "~=0.14.0" },
 ]
-provides-extras = ["docs", "magic"]
+provides-extras = ["docs", "magic", "cli"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2943,9 +2963,51 @@ dev = [
 ]
 
 [[package]]
+name = "yoker-cli"
+version = "0.1.0"
+source = { directory = "yoker-cli" }
+dependencies = [
+    { name = "clevis", extra = ["tomlev"] },
+    { name = "prompt-toolkit" },
+    { name = "pyfiglet" },
+    { name = "rich" },
+    { name = "yoker-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "clevis", extras = ["tomlev"], editable = "../clevis" },
+    { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "prompt-toolkit", specifier = ">=3.0.0" },
+    { name = "pyfiglet", specifier = ">=1.0.4" },
+    { name = "rich", specifier = ">=14.0.0" },
+    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.0.0" },
+    { name = "sphinx-rtd-theme", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "yoker-core", editable = "yoker-core" },
+]
+provides-extras = ["docs"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = ">=1.0.0" },
+    { name = "coveralls", specifier = ">=3.3.0" },
+    { name = "mypy", specifier = ">=1.13.0" },
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest-asyncio", specifier = ">=0.23.0" },
+    { name = "pytest-cov", specifier = ">=5.0.0" },
+    { name = "pytest-mock", specifier = ">=3.10.0" },
+    { name = "ruff", specifier = ">=0.8.0" },
+    { name = "tox", specifier = ">=4.24.1" },
+    { name = "tox-uv", specifier = ">=1.26" },
+    { name = "twine", specifier = ">=6.0.0" },
+    { name = "types-pyyaml", specifier = ">=6.0" },
+    { name = "yoker-core", editable = "yoker-core" },
+]
+
+[[package]]
 name = "yoker-core"
-version = "0.14.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.14.1"
+source = { editable = "yoker-core" }
 dependencies = [
     { name = "clevis", extra = ["tomlev"] },
     { name = "dacite" },
@@ -2959,10 +3021,6 @@ dependencies = [
     { name = "rich" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4f/3e/34965d9c2c344441843f08d190dcefa945b26676e8fbef2a306d361cb161/yoker_core-0.14.0.tar.gz", hash = "sha256:27de47db3f2e765f64cedf1a58e33afaa9a8ba02e160b0fba3bb9a7904ec5c0e", size = 9457051, upload-time = "2026-12-25T08:49:19.572Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/29/c0/ac7d3b3f43d8ad4844bf34370aaf657c7e7facbd886a80ba4cf511a93763/yoker_core-0.14.0-py3-none-any.whl", hash = "sha256:0575107c118c27d816a84027d8e66a3a7392d4c6bf62bd1086fa4a4457611727", size = 449090, upload-time = "2026-12-25T08:49:09.568Z" },
-]
 
 [package.optional-dependencies]
 docs = [
@@ -2975,6 +3033,45 @@ docs = [
 magic = [
     { name = "python-magic", marker = "sys_platform != 'win32'" },
     { name = "python-magic-bin", marker = "sys_platform == 'win32'" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "clevis", extras = ["tomlev"], specifier = ">=0.7.0" },
+    { name = "dacite", specifier = ">=1.8.0" },
+    { name = "httpx", specifier = ">=0.25.0" },
+    { name = "litellm", specifier = ">=1.90.0" },
+    { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "ollama", specifier = ">=0.6.0" },
+    { name = "prompt-toolkit", specifier = ">=3.0.0" },
+    { name = "pyfiglet", specifier = ">=1.0.4" },
+    { name = "python-dotenv", specifier = ">=1.0.0" },
+    { name = "python-magic", marker = "sys_platform != 'win32' and extra == 'magic'", specifier = ">=0.4.27" },
+    { name = "python-magic-bin", marker = "sys_platform == 'win32' and extra == 'magic'", specifier = ">=0.4.14" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rich", specifier = ">=14.0.0" },
+    { name = "sphinx", marker = "extra == 'docs'", specifier = ">=7.0.0" },
+    { name = "sphinx-rtd-theme", marker = "extra == 'docs'", specifier = ">=2.0.0" },
+    { name = "structlog", specifier = ">=23.3.0" },
+]
+provides-extras = ["docs", "magic"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = ">=1.0.0" },
+    { name = "coveralls", specifier = ">=3.3.0" },
+    { name = "mypy", specifier = ">=1.13.0" },
+    { name = "pkgq", specifier = ">=0.3.2" },
+    { name = "pytest", specifier = ">=8.0.0" },
+    { name = "pytest-asyncio", specifier = ">=0.23.0" },
+    { name = "pytest-cov", specifier = ">=5.0.0" },
+    { name = "pytest-mock", specifier = ">=3.10.0" },
+    { name = "ruff", specifier = ">=0.8.0" },
+    { name = "tox", specifier = ">=4.24.1" },
+    { name = "tox-uv", specifier = ">=1.26" },
+    { name = "twine", specifier = ">=6.0.0" },
+    { name = "types-pyyaml", specifier = ">=6.0" },
+    { name = "yoker-plugin-demo", editable = "yoker-core/examples/plugins/demo" },
 ]
 
 [[package]]

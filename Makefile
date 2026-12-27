@@ -85,6 +85,12 @@ pre-publish: check ## Pre-publication checks
 		fi; \
 	fi
 	@echo "OK: dispatcher package file set"
+	@echo "Checking satellite extras are publish-ready (no [tool.uv.sources])..."
+	@if grep -q '^\[tool.uv.sources\]' pyproject.toml; then \
+		echo "ERROR: [tool.uv.sources] present — remove the local-dev satellite source mapping before publish"; \
+		exit 1; \
+	fi
+	@echo "OK: satellite extras publish-ready"
 	@echo "Pre-publication checks passed"
 
 upload: ## Upload to PyPI (DON'T USE UNLESS NEEDED - USE: publish target)
