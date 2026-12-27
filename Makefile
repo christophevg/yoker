@@ -10,7 +10,7 @@ endif
 
 -include ~/.yoker/Makefile
 
-.PHONY: help env-dev env-run check lint format-check build verify-wheel pre-publish publish publish-test upload clean clean-all
+.PHONY: help env-dev env-run check lint format-check test build verify-wheel pre-publish publish publish-test upload docs docs-view clean clean-all
 
 ## Environment
 
@@ -31,6 +31,14 @@ test: ## Run dispatcher tests
 	uv run pytest tests
 
 check: format-check test ## Run all quality checks
+
+## Documentation
+
+docs: ## Build the documentation site (DEC-19 program front door)
+	cd docs && uv run sphinx-build -M html . _build
+
+docs-view: docs ## Build and open the documentation site
+	open docs/_build/html/index.html
 
 ## Build & Publish
 

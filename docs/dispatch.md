@@ -1,0 +1,71 @@
+# Command Dispatching
+
+`yoker <command>` is a thin **dispatching** front-end. The top-level `yoker`
+package owns only the entry surface — version/help builtins and routing of a
+command namespace to the package that provides it. Any functionality beyond
+those builtins lives in satellite packages, and **installation *is*
+registration**.
+
+## The model
+
+1. You type `yoker cli chat ...` (for example).
+2. The dispatcher resolves the first token (`cli`) against the
+   [`yoker.commands`](https://packaging.python.org/en/latest/specifications/entry-points/)
+   entry-point group.
+3. The namespace token is **popped** and the provider module's `main()` is
+   called — it reads `sys.argv` as if its own script had been invoked.
+
+Deep help is the satellite's, not the umbrella's: `yoker cli --help` is
+answered by the provider. The umbrella's top-level help lists builtins plus
+one line per installed namespace (read from package metadata — no satellite
+imports).
+
+## Registering a command namespace
+
+A satellite (or any package) registers by declaring an entry point in its
+`pyproject.toml`. The entry point's **name** is the namespace the user
+types; the **value** is a module carrying an import-light `main()`:
+
+```toml
+# satellite pyproject.toml — installation IS registration
+[project.entry-points."yoker.commands"]
+cli = "yoker_cli"
+```
+
+The `main()` contract (DEC-22, prototype-validated):
+
+```python
+def main() -> None:
+    # reads sys.argv itself, as if its own script had been called
+```
+
+## Built-in commands
+
+| Command | Behavior |
+|---|---|
+| `yoker version` | Print the installed `yoker` distribution version |
+| `yoker help` (or bare `yoker` / `-h` / `--help`) | Builtins + one line per installed namespace |
+
+## Command namespaces
+
+| Namespace | Package | Install | Documentation |
+|---|---|---|---|
+| `cli` | [yoker-cli](https://github.com/christophevg/yoker-cli) | `pip install yoker-cli` | [yoker-cli docs](https://yoker-cli.readthedocs.io/) |
+
+Single-command namespaces work identically: their `main()` receives the
+token-less `sys.argv` and loads its configuration directly.
+
+## Unknown namespaces
+
+Typing a namespace that is not installed produces the top-level help plus an
+install hint — when the namespace is known to the umbrella's static provider
+map. Entry points can only enumerate what *is* installed, so absence is
+mirrored in a tiny static hint map inside the dispatcher.
+
+## Notes
+
+- The dispatcher lives in the `yoker_dispatch` import package — deliberately
+  **not** in the `yoker` import package, so the umbrella's files never
+  overlap yoker-core's installed tree.
+- See the [decision log](https://github.com/christophevg/yoker/blob/master/DECISIONS.md)
+  (DEC-09, DEC-21, DEC-22) for the design history.
