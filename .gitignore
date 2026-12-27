@@ -20,6 +20,7 @@ yoker.dev
 # locals
 local
 *.local
+.DS_Store
 yoker.toml
 SESSION.md
 __pycache__/
