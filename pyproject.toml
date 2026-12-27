@@ -8,7 +8,7 @@ version = "0.15.0"
 description = "Yoker — a Python-first agent harness framework (top-level aggregating package; installs the yoker-core SDK)"
 readme = "README.md"
 license = {text = "MIT"}
-requires-python = ">=3.11"
+requires-python = ">=3.11,<=3.13"
 authors = [
   {name = "Christophe VG", email = "contact@christophe.vg"}
 ]
@@ -33,7 +33,7 @@ keywords = ["agent", "llm", "ollama", "ai", "harness"]
 # (DEC-22 ruling — `yoker/__init__.py` stays core-owned). The version
 # pin follows DEC-11: lock-step minors, free patches.
 dependencies = [
-  "yoker-core~=0.14.0",
+  "yoker-core~=0.15.0",
 ]
 
 [project.scripts]
@@ -49,10 +49,10 @@ yoker = "yoker_dispatch.__main__:main"
 # [tool.uv.sources] mapping below.
 [project.optional-dependencies]
 docs = [
-  "yoker-core[docs]~=0.14.0",
+  "yoker-core[docs]~=0.15.0",
 ]
 magic = [
-  "yoker-core[magic]~=0.14.0",
+  "yoker-core[magic]~=0.15.0",
 ]
 cli = [
   "yoker-cli>=0.1.0",
@@ -90,17 +90,6 @@ dev = [
   "pytest>=8.0.0",
   "pytest-mock>=3.10.0",
 ]
-
-# LOCAL-DEV ONLY (STANDARDS §2 "removed before publish"): the satellite
-# dist is not on PyPI yet; while this section exists, the yoker-cli
-# extra resolves from the gitignored sibling folder so
-# `uv sync --all-extras` (env-dev → check) works against the
-# unpublished satellite. `make pre-publish` FAILS while the section is
-# present (guarded); publish removes it in the same commit as the
-# release version bump (yoker-cli on PyPI resolves the extra from then
-# on).
-[tool.uv.sources]
-yoker-cli = { path = "yoker-cli" }
 
 [tool.uv]
 no-build = false
