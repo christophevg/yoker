@@ -14,7 +14,7 @@ endif
 
 ## Environment
 
-env-dev: ## Install dependencies (runtime + extras; aggregator has no dev group)
+env-dev: ## Install dependencies (all extras + dev groups)
 	uv sync --all-extras
 
 env-run: ## Install runtime dependencies only

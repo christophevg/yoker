@@ -8,19 +8,26 @@ This repository is the home of the **top-level `yoker` package** and of the
 
 ## What this package is
 
-As of 0.14.0, the `yoker` distribution is an **aggregating name-pass-through
-package**: it carries **no source code of its own**. Installing it installs
-the actual SDK from its sibling distribution:
+The `yoker` distribution is the ecosystem's **top-level entry package**: it
+installs the SDK and **owns the `yoker` console script** — a small
+pop-and-delegate command dispatcher:
 
 ```bash
-pip install yoker        # → installs yoker-core ~= 0.14.0
-uvx yoker                #    ...unchanged behavior for users
+pip install yoker        # → installs yoker-core (lock-step-minor pin; see pyproject)
+uvx yoker                # → top-level entry: dispatches to installed satellites
+yoker cli chat           #    the interactive chat (provided by yoker-cli)
 ```
 
-The framework itself lives in **[yoker-core](https://github.com/christophevg/yoker-core)**
-(a fork carrying the full pre-0.14.0 history) and develops there. The import
-package stays `yoker`; the console script stays `yoker`. For consumers nothing
-changes; for the ecosystem this is the seam that lets the SDK, plugins, and
+The dispatcher (import package `yoker_dispatch`) owns the entry surface only:
+builtins `yoker version`/`yoker help`, plus dispatch — it pops the namespace
+token from argv and delegates to whichever installed package registers that
+namespace via the `yoker.commands` entry-point group: **installation is
+registration** (e.g. `yoker-cli` provides `yoker cli …`). Satellites' deep
+help stays theirs (`yoker <namespace> --help`).
+
+The framework itself — the SDK/agent harness — lives in
+**[yoker-core](https://github.com/christophevg/yoker-core)** and develops
+there. For the ecosystem this is the seam that lets the SDK, plugins, and
 applications (satellite packages) evolve in independent repositories and
 release cycles.
 
@@ -33,8 +40,11 @@ aggregator release. Satellite packages are versioned independently.
 | Package | Role |
 |---|---|
 | `yoker-core` | The SDK/agent harness (this ecosystem's development home) |
-| `yoker` | This package — top-level name + aggregator + program management |
-| `yoker-chat`, `yoker-test`, `yoker-assistant`, `yoker-writing-assistant`, `yoker-memory` | Satellites (plugin projects) |
+| `yoker` | This package — top-level name + command dispatcher + program management |
+| `yoker-cli` | The interactive chat CLI satellite (`yoker cli …`, standalone `yoker-cli`) |
+| `yoker-test`, `yoker-memory`, `yoker-chat` | Satellites in progress / awaiting their waves |
+| `yoker-assistant`, `yoker-writing-assistant` | Demo packages (published, reference role) |
+| `yoker-examples` | Didactic examples — read-and-run, not a library |
 
 ## Program management
 

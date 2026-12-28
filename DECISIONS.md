@@ -212,3 +212,48 @@ yoker-test's P3.1–P3.3 consumed here, P3.4–P3.6 remain):
 - W3 renumber: extraction releases yoker 0.14.2 (was 0.14.1 in DEC-12).
 - Bonus: DEC-08.3's `uvx yoker`→`uvx yoker-cli` instruction migration is
   obsolete — `uvx yoker` remains the eternal top-level entry.
+
+**DEC-22 — Pop-and-delegate dispatcher: the umbrella ships code (executed
+0.15.0).** The 0.14.1 stopgap (core-side router + `yoker.__main__:main`
+script) is superseded. The umbrella owns only the entry surface now:
+- Architecture: the umbrella ships **exactly one import-light module**
+  (`src/yoker_dispatch/__main__.py`, version/help/dispatch — builtins
+  `version`/`help`; bare `yoker` = help, DEC-21's bare-chat shortcut died
+  on schedule) and **resolves no handlers itself**. It **pops** the
+  namespace token from `sys.argv` and calls the provider's
+  import-light `main()`, which reads argv as if its own script had been
+  invoked (prototype-validated, 2026-12-27).
+- **Installation IS registration**: satellite pyprojects declare
+  ``[project.entry-points."yoker.commands"]`` (name = namespace the user
+  types, e.g. ``cli``; value = module carrying ``main()``); optional
+  per-namespace help summaries in the sibling
+  ``yoker.commands_summaries`` group point at **import-free top-level
+  constant modules** (``_yoker_core_meta`` / ``_yoker_cli_meta``) so help
+  never initializes a framework; falls back to the dist Summary.
+- Namespace ruling: the dispatcher lives in the **`yoker_dispatch`**
+  import package — NOT `yoker` — so the umbrella's files never overlap
+  yoker-core's `site-packages/yoker/` tree; `yoker/__init__.py` /
+  `yoker/__main__.py` stay core-owned. DEC-10's shared-namespace mixed
+  model is superseded for the entry surface; `python -m` entry is
+  `yoker_dispatch` (DEC-09's `python -m yoker` item superseded).
+- Core strip (0.15.0): yoker-core drops the router + app layer
+  (`yoker/cli/*`, `yoker/ui/*`, `__main__`) — a pure SDK; its
+  single-command namespaces (`inspect`/`init`/`config`/`container`)
+  dispatch identically via config-only `main()`s in `yoker/commands/`.
+- Console script: exactly one declarer at all times (DEC-09 unchanged);
+  since 0.15.0 that declarer is the umbrella:
+  `yoker = "yoker_dispatch.__main__:main"`.
+- KNOWN_PROVIDERS: a deliberately static `namespace → dist` hint map in
+  the dispatcher (entry points cannot enumerate absence) — kept tiny,
+  flagged as the one rot-prone wart.
+
+**DEC-23 — Examples & demos extracted to `yoker-examples`.** The demo
+content from yoker-core (`examples/`, screenshot/demo scripts, media) is
+extracted into the sibling repo/folder `yoker-examples` (a read-and-run
+project, never imported as a package — `uv package = false`, wheel
+`bypass-selection`; it depends on the full user chain via
+`yoker[cli]>=0.15`). yoker-core's demo-dependent tests now run against a
+**synthetic fixture plugin** (`tests/fixtures/plugins/synthetic/`). The
+separate `yoker-plugin-demo` workspace plugin is folded into
+`yoker-examples`' own plugin demo content. Resolves DEC-13
+(extraction committed in yoker-core `0b2dcdb`, executed DEC-22 wave).
