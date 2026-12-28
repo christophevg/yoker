@@ -30,12 +30,15 @@ otherwise the line falls back to the package's metadata Summary.
 
 A satellite (or any package) registers by declaring an entry point in its
 `pyproject.toml`. The entry point's **name** is the namespace the user
-types; the **value** is a module carrying an import-light `main()`:
+types; the **value** is the entry point target whose `main()` is called:
 
 ```toml
 # satellite pyproject.toml — installation IS registration
 [project.entry-points."yoker.commands"]
-cli = "yoker_cli"
+# no colon → the entry point IS the module carrying main();
+# with a colon → the attribute's main() is called.
+cli = "yoker_cli.__main__"      # multi-command satellite
+init = "yoker_cli.init"         # single-command namespace
 
 # optional: per-namespace help descriptions (top-level `yoker help`);
 # values are plain string constants in a TOP-LEVEL constants module
@@ -44,6 +47,7 @@ cli = "yoker_cli"
 # executes the package `__init__`, so `yoker help` stays instant.
 [project.entry-points."yoker.commands_summaries"]
 cli = "_yoker_cli_meta:CLI_SUMMARY"
+init = "_yoker_cli_meta:INIT_SUMMARY"
 ```
 
 The `main()` contract (DEC-22, prototype-validated):
@@ -65,16 +69,21 @@ def main() -> None:
 | Namespace | Package | Install | Documentation |
 |---|---|---|---|
 | `cli` | [yoker-cli](https://github.com/christophevg/yoker-cli) | `pip install yoker-cli` | [yoker-cli docs](https://yoker-cli.readthedocs.io/) |
+| `init` | [yoker-cli](https://github.com/christophevg/yoker-cli) | `pip install yoker-cli` | [yoker-cli docs](https://yoker-cli.readthedocs.io/) |
+| `inspect`, `config`, `container` | [yoker-core](https://github.com/christophevg/yoker-core) | `pip install yoker-core` | [yoker-core docs](https://yoker-core.readthedocs.io/) |
 
-Single-command namespaces work identically: their `main()` receives the
-token-less `sys.argv` and loads its configuration directly.
+Core's namespaces ship with the SDK itself; where the interactive commands
+(yoker-cli) and these utility commands are documented is covered in
+[yoker-cli's command reference](
+https://yoker-cli.readthedocs.io/en/latest/cli/#the-namespace-layout).
 
 ## Unknown namespaces
 
 Typing a namespace that is not installed produces the top-level help plus an
 install hint — when the namespace is known to the umbrella's static provider
 map. Entry points can only enumerate what *is* installed, so absence is
-mirrored in a tiny static hint map inside the dispatcher.
+mirrored in a tiny static hint map inside the dispatcher (`cli` and `init`
+→ `yoker-cli`).
 
 ## Notes
 

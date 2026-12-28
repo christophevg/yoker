@@ -31,8 +31,9 @@ yoker version         # the installed yoker version
 The interactive chat experience comes from the satellite CLI package:
 
 ```bash
-pip install yoker-cli  # provides the `yoker cli` commands
+pip install "yoker[cli]"   # umbrella + satellite in one line (or: pip install yoker-cli)
 yoker cli chat
+yoker init                 # own namespace — no `cli` prefix
 ```
 
 For the framework itself — embedding yoker as a library, tools, guardrails,

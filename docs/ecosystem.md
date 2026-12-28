@@ -9,13 +9,13 @@ every project maintains its own Read-the-Docs site next to its code).
 
 | Package | Role | Code | Docs |
 |---|---|---|---|
-| `yoker-core` | The SDK / agent harness — the development home | [GitHub](https://github.com/christophevg/yoker-core) · [PyPI](https://pypi.org/project/yoker/) | [yoker-core.readthedocs.io](https://yoker-core.readthedocs.io/) |
+| `yoker-core` | The SDK / agent harness — the development home | [GitHub](https://github.com/christophevg/yoker-core) · [PyPI: yoker-core](https://pypi.org/project/yoker-core/) | [yoker-core.readthedocs.io](https://yoker-core.readthedocs.io/) |
 
 ## Program
 
 | Package | Role | Code | Docs |
 |---|---|---|---|
-| `yoker` | Top-level entry package + console-script dispatcher + program management | [GitHub](https://github.com/christophevg/yoker) · [PyPI](https://pypi.org/project/yoker/) | *this site* |
+| `yoker` | Top-level entry package + console-script dispatcher + program management | [GitHub](https://github.com/christophevg/yoker) · [PyPI: yoker](https://pypi.org/project/yoker/) | *this site* |
 
 ## Satellites
 
@@ -24,9 +24,21 @@ Installed alongside the SDK; each **installs its own commands** into the
 
 | Package | Namespace | Role | Code | Docs |
 |---|---|---|---|---|
-| `yoker-cli` | `cli` | Interactive chat + CLI apps | [GitHub](https://github.com/christophevg/yoker-cli) | [yoker-cli.readthedocs.io](https://yoker-cli.readthedocs.io/) |
-| `yoker-test` | `test` | Agentic-project evaluation framework | [GitHub](https://github.com/christophevg/yoker-test) | [yoker-test.readthedocs.io](https://yoker-test.readthedocs.io/) |
-| `yoker-memory` | `memory` | Agent memory | [GitHub](https://github.com/christophevg/yoker-memory) | [yoker-memory.readthedocs.io](https://yoker-memory.readthedocs.io/) |
+| `yoker-cli` | `cli`, `init` | Interactive chat + CLI apps | [GitHub](https://github.com/christophevg/yoker-cli) · [PyPI: yoker-cli](https://pypi.org/project/yoker-cli/) | [yoker-cli.readthedocs.io](https://yoker-cli.readthedocs.io/) |
+| `yoker-test` | `test` | Agentic-project evaluation framework — **in development, no docs yet** | [GitHub](https://github.com/christophevg/yoker-test) | — |
+| `yoker-memory` | `memory` | Agent memory — **in development, no docs yet** | [GitHub](https://github.com/christophevg/yoker-memory) | — |
+
+## Utility commands (shipped with the SDK)
+
+| Package | Namespaces | Role | Code | Docs |
+|---|---|---|---|---|
+| `yoker-core` | `inspect`, `config`, `container` | Read-only source report · effective-config display · container scaffolding | [yoker-core on GitHub](https://github.com/christophevg/yoker-core) | [yoker-core.readthedocs.io](https://yoker-core.readthedocs.io/) |
+
+## Paused
+
+| Package | Status |
+|---|---|
+| `yoker-chat` | Roomz bridge, development paused (branch `feature/136-dependency-upgrade`); scope will move to a future `yoker-bridge` (see [Ideas in incubation](#ideas-in-incubation)) |
 
 ## Plugins & demo packages
 
@@ -35,8 +47,10 @@ commands).
 
 | Package | Role | Code |
 |---|---|---|
-| `yoker-assistant` | Agent-assistance plugin (demo/reference) | [GitHub](https://github.com/christophevg/yoker-assistant) |
-| `yoker-writing-assistant` | Writing-assistance plugin (demo/reference) | [GitHub](https://github.com/christophevg/yoker-writing-assistant) |
+| `yoker-assistant` | Email personal assistant — yoker-as-SDK showcase | [GitHub](https://github.com/christophevg/yoker-assistant) · [yoker-assistant.readthedocs.io](https://yoker-assistant.readthedocs.io/) |
+| `yoker-writing-assistant` | Writing-assistance plugin — yoker-as-runtime showcase | [GitHub](https://github.com/christophevg/yoker-writing-assistant) |
+| `yoker-examples` | Didactic example packages, read-and-run | [GitHub](https://github.com/christophevg/yoker-examples) |
+| `yoker-plugin-demo` | Reference plugin skeleton (rides yoker-examples) | [GitHub](https://github.com/christophevg/yoker-plugin-demo) |
 
 ## Ideas in incubation
 
