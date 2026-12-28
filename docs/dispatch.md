@@ -17,8 +17,14 @@ registration**.
 
 Deep help is the satellite's, not the umbrella's: `yoker cli --help` is
 answered by the provider. The umbrella's top-level help lists builtins plus
-one line per installed namespace (read from package metadata — no satellite
-imports).
+one line per installed namespace: when the provider registers a summary in
+the optional [`yoker.commands_summaries`]
+(https://packaging.python.org/en/latest/specifications/entry-points/)
+group, that per-namespace line is used (the summary target must be a plain
+string constant in a TOP-LEVEL module — sibling of the package, e.g.
+`_yoker_cli_meta.py` — whose import from site-packages bypasses the
+provider's package `__init__` entirely, keeping help framework-free);
+otherwise the line falls back to the package's metadata Summary.
 
 ## Registering a command namespace
 
@@ -30,6 +36,14 @@ types; the **value** is a module carrying an import-light `main()`:
 # satellite pyproject.toml — installation IS registration
 [project.entry-points."yoker.commands"]
 cli = "yoker_cli"
+
+# optional: per-namespace help descriptions (top-level `yoker help`);
+# values are plain string constants in a TOP-LEVEL constants module
+# (sibling of the package in src/; shipped via the wheel — see
+# yoker-core/yoker-cli pyprojects). A top-level module's import never
+# executes the package `__init__`, so `yoker help` stays instant.
+[project.entry-points."yoker.commands_summaries"]
+cli = "_yoker_cli_meta:CLI_SUMMARY"
 ```
 
 The `main()` contract (DEC-22, prototype-validated):

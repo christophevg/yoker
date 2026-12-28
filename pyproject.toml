@@ -57,6 +57,10 @@ cli = [
   "yoker-cli>=0.1.0",
 ]
 
+[tool.uv.sources]
+yoker-core = { path="yoker-core", editable=true}
+yoker-cli = { path="yoker-cli", editable=true}
+
 [project.urls]
 Homepage = "https://github.com/christophevg/yoker"
 Repository = "https://github.com/christophevg/yoker"

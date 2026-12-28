@@ -53,7 +53,11 @@ def fake_provider(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
   monkeypatch.setattr(
     dispatcher,
     "entry_points",
-    lambda group: [fake_ep("cli", fake_main)],
+    lambda group: (
+      [fake_ep("cli", fake_main)]
+      if group == "yoker.commands"
+      else []  # the summaries group is intentionally empty here
+    ),
   )
   return calls
 
@@ -96,6 +100,73 @@ def test_help_lists_installed_namespace(
   assert "The interactive chat CLI for yoker" in out
 
 
+def test_help_prefers_registered_summary(
+  monkeypatch: pytest.MonkeyPatch,
+  capsys: pytest.CaptureFixture[str],
+) -> None:
+  """A registered summary constant is preferred over the dist Summary."""
+  monkeypatch.setattr(
+    dispatcher,
+    "entry_points",
+    lambda group: (
+      [fake_ep("cli", lambda: None)]
+      if group == "yoker.commands"
+      else [
+        SimpleNamespace(
+          name="cli",
+          load=lambda: (
+            "Interact with your LLM from the command line: chat, run or loop."
+          ),
+          dist=SimpleNamespace(
+            name="yoker-cli",
+            metadata={"Summary": "DIST-LEVEL-SENTINEL"},
+          ),
+        )
+      ]
+    ),
+  )
+  sys.argv = ["yoker", "help"]
+  dispatch()
+  out = capsys.readouterr().out
+  assert "Interact with your LLM from the command line" in out
+  assert "DIST-LEVEL-SENTINEL" not in out
+
+
+def test_non_str_summary_falls_back_to_dist_summary(
+  monkeypatch: pytest.MonkeyPatch,
+  capsys: pytest.CaptureFixture[str],
+) -> None:
+  """A summary EP drifting off-contract degrades to the dist Summary.
+
+  A summary target must be a plain string (``module:CONSTANT``); if it
+  produces anything else, help renders the dist Summary instead of a
+  Python repr.
+  """
+  monkeypatch.setattr(
+    dispatcher,
+    "entry_points",
+    lambda group: (
+      [fake_ep("cli", lambda: None)]
+      if group == "yoker.commands"
+      else [
+        SimpleNamespace(
+          name="cli",
+          load=lambda: SimpleNamespace(main=lambda: None),  # non-str drift
+          dist=SimpleNamespace(
+            name="yoker-cli",
+            metadata={"Summary": "The interactive chat CLI for yoker"},
+          ),
+        )
+      ]
+    ),
+  )
+  sys.argv = ["yoker", "help"]
+  dispatch()
+  out = capsys.readouterr().out
+  assert "The interactive chat CLI for yoker" in out
+  assert "namespace(main=" not in out
+
+
 def test_pop_and_delegate_contract(
   fake_provider: dict[str, list[str]],
   capsys: pytest.CaptureFixture[str],
@@ -117,13 +188,17 @@ def test_provider_module_without_main(monkeypatch: pytest.MonkeyPatch) -> None:
   monkeypatch.setattr(
     dispatcher,
     "entry_points",
-    lambda group: [
-      SimpleNamespace(
-        name="cli",
-        load=lambda: SimpleNamespace(),  # module shape without main()
-        dist=None,
-      )
-    ],
+    lambda group: (
+      [
+        SimpleNamespace(
+          name="cli",
+          load=lambda: SimpleNamespace(),  # module shape without main()
+          dist=None,
+        )
+      ]
+      if group == "yoker.commands"
+      else []  # summaries group empty — irrelevant to this contract
+    ),
   )
   sys.argv = ["yoker", "cli"]
   with pytest.raises(AttributeError):

@@ -54,7 +54,7 @@ docs-view: docs ## Build and open the documentation site
 ## Build & Publish
 
 build: ## Build distribution packages
-	uv build
+	uv build --no-sources
 
 verify-wheel: ## List contents of built wheels (umbrella: exact file-set audit)
 	@for f in dist/*.whl; do \
@@ -96,12 +96,6 @@ pre-publish: check-all ## Pre-publication checks (run before publishing, all Pyt
 		fi; \
 	fi
 	@echo "OK: dispatcher package file set"
-	@echo "Checking satellite extras are publish-ready (no [tool.uv.sources])..."
-	@if grep -q '^\[tool.uv.sources\]' pyproject.toml; then \
-		echo "ERROR: [tool.uv.sources] present — remove the local-dev satellite source mapping before publish"; \
-		exit 1; \
-	fi
-	@echo "OK: satellite extras publish-ready"
 	@echo "Pre-publication checks passed"
 
 upload: ## Upload to PyPI (DON'T USE UNLESS NEEDED - USE: publish target)

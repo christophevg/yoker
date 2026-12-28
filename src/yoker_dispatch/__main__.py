@@ -36,8 +36,12 @@ Builtins:
 - ``version`` — the umbrella dist version (importlib.metadata; core's
   package init is never imported by the dispatcher).
 - ``help`` / ``-h`` / ``--help`` — top-level help: builtins plus one
-  line per registered namespace (the dist **Summary**, no satellite
-  imports). Deep help is the satellite's: ``yoker <ns> --help``.
+  line per registered namespace (the per-namespace summary from the
+  ``yoker.commands_summaries`` group when registered — a constant-only
+  TOP-LEVEL module (e.g. ``_yoker_core_meta:INSPECT_SUMMARY``) whose
+  import never touches the provider's package init — else the dist
+  Summary).
+  Deep help is the satellite's: ``yoker <ns> --help``.
 - bare ``yoker`` — help (DEC-21's bare-chat shortcut died on schedule).
 - unknown namespace — help + install hint when the namespace is known
   to the umbrella's static provider map (entry points cannot enumerate
@@ -71,23 +75,40 @@ def cmd_version() -> None:
 def cmd_help() -> None:
   """Top-level help: builtins + installed namespaces (metadata only).
 
-  One line per namespace; the line text is the providing dist's
-  Summary (metadata read, no satellite import). Several namespaces of
-  one dist share its Summary line. Deep help is delegated:
-  ``yoker <ns> --help``.
+  One line per namespace. When the provider registers a summary in the
+  ``yoker.commands_summaries`` group (``module:STRING_CONSTANT``), that
+  per-namespace line is used. The constant must live in a TOP-LEVEL
+  module (e.g. ``_yoker_core_meta`` / ``_yoker_cli_meta``): importing it
+  from site-packages bypasses the provider's package init entirely, so
+  help never initializes a framework; otherwise the line text falls
+  back to the providing dist's Summary (pure metadata).
+  Deep help is delegated: ``yoker <ns> --help``.
   """
   print("yoker — one who yokes agents\n")
   print("usage: yoker <command> [args…]\n")
   print("  version           Print the installed yoker version")
   print("  help              Show this help")
 
+  meta_eps = {
+    ep.name: ep for ep in entry_points(group=f"{ENTRY_POINT_GROUP}_summaries")
+  }
+
   summaries: dict[str, str] = {}
   for ep in entry_points(group=ENTRY_POINT_GROUP):
     dist = getattr(ep, "dist", None)
-    summaries.setdefault(
-      ep.name,
-      f"{dist.metadata.get('Summary') or ''} (from {dist.name})" if dist else "",
-    )
+    pkg_info = f" (from {dist.name})" if dist else ""
+
+    desc = ""
+    if ep.name in meta_eps:
+      loaded = meta_eps[ep.name].load()  # import-light string constant
+      if isinstance(loaded, str):
+        desc = loaded
+    if not isinstance(desc, str) or not desc:
+      # Unregistered summary target or non-str drift → dist Summary.
+      desc = dist.metadata.get("Summary") if dist else ""
+
+    summaries.setdefault(ep.name, f"{desc or ''}{pkg_info}")
+
   for name in sorted(summaries):
     print(f"  {name:<17} {summaries[name]}")
 
