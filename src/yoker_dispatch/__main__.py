@@ -12,7 +12,7 @@ Providers register via the ``yoker.commands`` entry-point group:
    [project.entry-points."yoker.commands"]
    cli = "yoker_cli"
 
-   # inspect = "yoker.cli.inspect"   (core's single-command namespaces)
+   # inspect = "yoker.commands.inspect"   (core's single-command namespaces)
 
 Contract per provider (DEC-22, prototype-validated):
 
@@ -47,8 +47,9 @@ Builtins:
   to the umbrella's static provider map (entry points cannot enumerate
   absence).
 
-Single-command namespaces (core's ``inspect``/``init``/``config``/
-``container``) dispatch identically; their ``main()`` loads config from
+Single-command namespaces (``init`` from yoker-cli; core's
+``inspect``/``config``/``container``) dispatch identically; their ``main()``
+loads config from
 the (token-less) argv directly in config-only style, no command token
 required (prototype test.py, third trace).
 """
@@ -62,7 +63,7 @@ from importlib.metadata import entry_points, version
 #: are not installed. Deliberately not data-driven: entry points can
 #: enumerate only what IS installed, so absence cannot be discovered.
 #: Keep tiny; delete when it rots (DEC-22 flags this as the one wart).
-KNOWN_PROVIDERS: dict[str, str] = {"cli": "yoker-cli"}
+KNOWN_PROVIDERS: dict[str, str] = {"cli": "yoker-cli", "init": "yoker-cli"}
 
 ENTRY_POINT_GROUP = "yoker.commands"
 
