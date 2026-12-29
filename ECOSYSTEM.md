@@ -20,7 +20,7 @@
 │    🧰 yoker-cli (0.1.0, on PyPI) — chat/run/loop; provides `yoker cli …`
 │       + standalone `yoker-cli` script
 │    yoker-test (0.1.0, eval framework — split testbed per D23)
-│    yoker-memory (0.1.0, initial setup only — build designed, next major item)
+│    yoker-memory (0.1.0, scaffold conformed; build per plan — next major item)
 ├─ DEMOS (published, reference role — NOT satellites)
 │    yoker-assistant (0.2.0) · yoker-writing-assistant (0.1.5)
 │    yoker-examples (0.1.0) — didactic examples, read-and-run (DEC-23)
@@ -53,7 +53,7 @@ Legend: 🧰 exists, scope pending · 💭 idea only — boundaries undefined.
 | yoker-chat | yoker-chat | 0.1.0 | feature/136-dependency-upgrade, paused | AGENTS.md missing; TODO 16 items — migration deferred (Ⓓ1/Ⓓ4) |
 | yoker-assistant | yoker-assistant | 0.2.0 | master, clean | AGENTS.md ✓; TODO → issues migrated (live as #12–16) |
 | yoker-writing-assistant | yoker-writing-assistant | 0.1.5 | master, clean | AGENTS.md ✓; no TODO |
-| yoker-memory | yoker-memory | 0.1.0 | master, clean | AGENTS.md missing; uv_build + py3.13 pin = standard deviations (initial setup, no real work yet) |
+| yoker-memory | yoker-memory | 0.1.0 | master, ahead of origin by 1 | hatchling + py≥3.11 ✓ (de6eb2d, unpushed); standard Makefile targets + AGENTS.md still missing; plan doc committed in-tree; build targets PyPI yoker-core (no source refs, owner satellite policy 2026-12-28) |
 | yoker-test | yoker-test | 0.1.0 | master | TODO 39 items (structured, migration-ready); stray untracked scratch files pending owner-approved deletion |
 | yoker-examples | yoker-examples | 0.1.0 | master | didactic examples, read-and-run (DEC-23); no package install |
 | yoker.dev | yoker-dev | 0.1.0 | master, clean | website — standard applicability to be classified |
@@ -91,7 +91,10 @@ Backlog totals at migration start: core 60 · test 39 · chat 16 · assistant 5.
   as 0.15.0 lock-step (renumbered from DEC-21's planned 0.14.2, DEC-22):
   umbrella dispatcher + `yoker[cli]` extra + core app-layer strip.
 - **W4 — yoker-test** (not yet published — clean slate) **+ yoker-memory**
-  (against a released core; pipeline-hooks dependency floor) — next.
+  (build against PyPI-published yoker-core; pipeline hooks live in
+  0.14.0+; plan revised 2026-12-28 per satellite policy — no source-tree
+  deps) — next. yoker-memory is first in line; plan is current, scaffold
+  committed (+1 unpushed), build order §11 steps 2–10 open.
 - **W5 — integrations & ideas**: yoker-chat fate (bridge vs deprecate) ·
   yoker-dashboard · yoker-macos-app · yoker-ios-app scoping (Ⓓ3 gate) ·
   docs topology landing (DEC-19: per-project RTD sites + small program
@@ -107,5 +110,6 @@ Backlog totals at migration start: core 60 · test 39 · chat 16 · assistant 5.
   design with **owner decisions D1–D30** (do not re-derive; extend it)
 - yoker-test TODO P3.1–P3.6 — split prerequisites (CommandSpec, manifest,
   router, ConfigIsMissing)
-- `yoker-core/analysis/pipeline-hooks.md` + `analysis/yoker-memory-plan.md` —
-  locked yoker-memory design (do not re-litigate)
+- `yoker-core/analysis/pipeline-hooks.md` + `yoker-memory/analysis/yoker-memory-plan.md` —
+  locked yoker-memory design (do not re-litigate; header revised 2026-12-28
+  for the PyPI-published-core satellite policy)
